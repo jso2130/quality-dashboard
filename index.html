@@ -1,0 +1,2242 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>실시간 품질 관리 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<style>
+  * { box-sizing:border-box; }
+  html,body { margin:0; padding:0; }
+  body {
+    font-family:'IBM Plex Sans KR', sans-serif; -webkit-font-smoothing:antialiased;
+    color-scheme: light;
+    background: var(--page-bg); color: var(--text-primary);
+  }
+  :root, [data-theme="light"] {
+    --page-bg:#f9f9f7; --surface-1:#fcfcfb; --surface-2:#f1f1ee;
+    --text-primary:#0b0b0b; --text-secondary:#52514e; --text-muted:#898781;
+    --gridline:#e1e0d9; --baseline:#c3c2b7; --border:rgba(11,11,11,0.10);
+    --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100; --series-5:#e87ba4; --series-6:#008300;
+    --status-good:#0ca30c; --status-warning:#fab219; --status-serious:#ec835a; --status-critical:#d03b3b; --delta-good:#006300;
+    --shadow: 0 1px 2px rgba(11,11,11,.04), 0 1px 10px rgba(11,11,11,.03);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page-bg:#0d0d0d; --surface-1:#1a1a19; --surface-2:#141413;
+      --text-primary:#ffffff; --text-secondary:#c3c2b7; --text-muted:#898781;
+      --gridline:#2c2c2a; --baseline:#383835; --border:rgba(255,255,255,0.10);
+      --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500; --series-5:#d55181; --series-6:#008300;
+      --status-good:#0ca30c; --status-warning:#fab219; --status-serious:#ec835a; --status-critical:#d03b3b; --delta-good:#0ca30c;
+      --shadow: 0 1px 2px rgba(0,0,0,.35), 0 1px 10px rgba(0,0,0,.25);
+    }
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --page-bg:#0d0d0d; --surface-1:#1a1a19; --surface-2:#141413;
+    --text-primary:#ffffff; --text-secondary:#c3c2b7; --text-muted:#898781;
+    --gridline:#2c2c2a; --baseline:#383835; --border:rgba(255,255,255,0.10);
+    --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500; --series-5:#d55181; --series-6:#008300;
+    --status-good:#0ca30c; --status-warning:#fab219; --status-serious:#ec835a; --status-critical:#d03b3b; --delta-good:#0ca30c;
+    --shadow: 0 1px 2px rgba(0,0,0,.35), 0 1px 10px rgba(0,0,0,.25);
+  }
+  a { color:var(--series-1); text-decoration:none; }
+  ::-webkit-scrollbar { width:9px; height:9px; }
+  ::-webkit-scrollbar-thumb { background:var(--baseline); border-radius:5px; }
+  ::-webkit-scrollbar-track { background:var(--surface-2); }
+  button, input, select { font-family:inherit; }
+  button { border:0; cursor:pointer; background:none; color:inherit; }
+  input, select { color:inherit; }
+  @keyframes livepulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.35; transform:scale(.82); } }
+  @keyframes toastin { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+
+  .card { background:var(--surface-1); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); }
+  .icon-btn { padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-1); font-size:12.5px; font-weight:500; white-space:nowrap; }
+  .icon-btn:hover { background:var(--surface-2); }
+
+  /* ── App shell ── */
+  .app-shell { display:flex; min-height:100vh; }
+  .sidebar { width:230px; flex:none; background:var(--surface-2); border-right:1px solid var(--border); transition:width .2s ease; overflow:hidden; position:sticky; top:0; height:100vh; }
+  .sidebar.collapsed { width:60px; }
+  .sidebar-inner { width:230px; height:100%; display:flex; flex-direction:column; padding:16px 12px; gap:6px; }
+  .sidebar-title { font-size:13px; font-weight:700; padding:6px 8px 14px; display:flex; align-items:center; justify-content:space-between; }
+  .collapsed .sidebar-title .side-label { display:none; }
+  .nav-item { display:flex; align-items:center; gap:10px; padding:10px 10px; border-radius:9px; font-size:12.8px; font-weight:500; color:var(--text-secondary); white-space:nowrap; overflow:hidden; }
+  .nav-item:hover { background:var(--border); }
+  .nav-item.active { background:var(--series-1); color:#fff; font-weight:600; }
+  .collapsed .nav-item .nav-label { display:none; }
+  .collapsed .nav-item { justify-content:center; }
+  .nav-icon { font-size:16px; flex:none; }
+  .sidebar-bottom { margin-top:auto; display:flex; flex-direction:column; gap:4px; border-top:1px solid var(--border); padding-top:10px; }
+  /* 사이드바에 그대로 붙는 이상 탐지 알람 — 예측 로그와 다크 모드 사이, 사이드바 폭 안에서만 표시(폭 확장 없음) */
+  .sidebar-alarm { flex:1; min-height:60px; display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--border); margin-top:6px; padding-top:10px; overflow:hidden; }
+  .collapsed .sidebar-alarm { display:none; }
+  .sidebar-alarm-head { display:flex; align-items:center; justify-content:space-between; padding:0 6px; font-size:10.5px; font-weight:700; color:var(--text-secondary); letter-spacing:.02em; }
+  .sidebar-alarm-count { font-family:'IBM Plex Mono',monospace; font-weight:600; color:var(--status-critical); }
+  .sidebar-alarm-list { display:flex; flex-direction:column; gap:5px; overflow-y:auto; padding:0 2px 2px; }
+  .sidebar-alarm-item { display:flex; flex-direction:column; gap:2px; padding:6px 8px; border-radius:7px; border:1px solid var(--border); background:var(--surface-1); cursor:pointer; }
+  .sidebar-alarm-item:hover { background:var(--border); }
+  .sidebar-alarm-row { display:flex; align-items:baseline; justify-content:space-between; gap:6px; }
+  .sidebar-alarm-line { font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:10.5px; color:var(--text-primary); }
+  .sidebar-alarm-time { font-family:'IBM Plex Mono',monospace; font-size:9px; color:var(--text-muted); white-space:nowrap; }
+  .sidebar-alarm-sub { font-size:9.5px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sidebar-alarm-empty { font-size:10.5px; color:var(--text-muted); text-align:center; padding:14px 6px; }
+
+  .main { flex:1; min-width:0; }
+  .main-inner { max-width:1600px; margin:0 auto; padding:18px 26px 40px; }
+
+  /* Topbar */
+  .topbar-title-row { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  .toolbar-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; position:relative; z-index:25; }
+  .toolbar-spacer { flex:1; }
+
+  .dropdown-wrap { position:relative; }
+  .dropdown-panel { position:absolute; top:calc(100% + 8px); left:0; z-index:40; background:var(--surface-1); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); padding:16px; width:640px; max-width:88vw; }
+  .bell-panel { left:auto; right:0; width:360px; padding:10px; max-height:420px; overflow-y:auto; }
+  .filter-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  @media (max-width:700px) { .filter-grid { grid-template-columns:1fr; } }
+  .filter-group-label { font-size:10.5px; letter-spacing:.05em; color:var(--text-muted); font-weight:600; margin-bottom:6px; display:block; }
+  .chip-row { display:flex; gap:4px; padding:3px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; flex-wrap:wrap; }
+  .chip { padding:6px 10px; border-radius:6px; font-size:11.5px; font-weight:500; color:var(--text-secondary); white-space:nowrap; }
+  .chip:hover { background:var(--border); }
+  .chip.active { background:var(--series-1); color:#fff; font-weight:600; }
+  .chip.status-0.active { background:var(--status-critical); }
+  .chip.status-2.active { background:var(--status-serious); }
+  .chip.status-1.active { background:var(--status-good); }
+  .check-col { display:flex; flex-direction:column; gap:2px; max-height:220px; overflow-y:auto; }
+  .check-row { display:flex; align-items:center; gap:7px; padding:5px 6px; border-radius:6px; font-size:12px; color:var(--text-secondary); cursor:pointer; }
+  .check-row:hover { background:var(--border); }
+  .check-row input { accent-color:var(--series-1); }
+  .bar-input { padding:7px 9px; border-radius:6px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); font-family:'IBM Plex Mono',monospace; font-size:12px; width:100%; }
+  .filter-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--gridline); }
+  .btn-primary { background:var(--series-1); color:#fff; padding:8px 16px; border-radius:8px; font-size:12.5px; font-weight:600; }
+  .btn-primary:hover { opacity:.9; }
+  .btn-ghost { padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:500; color:var(--text-secondary); border:1px solid var(--border); }
+  .btn-ghost:hover { background:var(--border); }
+
+  .bell-btn-wrap { position:relative; }
+  .bell-count { position:absolute; top:-6px; right:-6px; background:var(--status-critical); color:#fff; font-size:10px; font-weight:700; border-radius:20px; padding:1px 5px; min-width:16px; text-align:center; }
+  .bell-item { display:flex; flex-direction:column; gap:3px; padding:9px 10px; border-radius:8px; border:1px solid var(--border); margin-bottom:6px; }
+  .bell-item:hover { background:var(--surface-2); }
+
+  /* KPI summary tab */
+  .kpi-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:16px; }
+  @media (max-width:1100px) { .kpi-grid { grid-template-columns:repeat(2,1fr); } }
+  .kpi-card { padding:15px 17px; display:flex; flex-direction:column; gap:6px; }
+  .kpi-label { font-size:12px; color:var(--text-secondary); font-weight:500; }
+  .kpi-value-row { display:flex; align-items:baseline; gap:6px; }
+  .kpi-value { font-family:'IBM Plex Mono',monospace; font-size:27px; font-weight:600; letter-spacing:-.8px; }
+  .kpi-unit { font-size:12.5px; color:var(--text-muted); font-family:'IBM Plex Mono',monospace; }
+  .kpi-delta { font-size:11px; font-family:'IBM Plex Mono',monospace; }
+  .kpi-sub { font-size:10.5px; color:var(--text-muted); }
+  .kpi-spark { width:100%; height:40px; margin-top:2px; }
+
+  .panel { padding:16px 18px 10px; }
+  .panel-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; gap:10px; flex-wrap:wrap; }
+  .panel-title { font-size:14.5px; font-weight:600; }
+  .panel-sub { font-size:11.5px; color:var(--text-muted); font-family:'IBM Plex Mono',monospace; }
+
+  .alert-empty { font-size:12.5px; color:var(--text-muted); text-align:center; padding:32px 0; }
+
+  .ai-panel { padding:15px 18px; margin-top:16px; border-left:3px solid var(--series-1); display:flex; flex-direction:column; gap:6px; }
+  .ai-panel-head { display:flex; align-items:center; gap:8px; }
+  .ai-badge { font-size:10px; color:var(--text-muted); background:var(--surface-2); padding:2px 8px; border-radius:20px; }
+
+  .toast-wrap { position:fixed; right:20px; bottom:20px; z-index:200; display:flex; flex-direction:column; gap:8px; }
+  .toast { background:var(--text-primary); color:var(--page-bg); padding:10px 16px; border-radius:8px; font-size:12.5px; box-shadow:var(--shadow); animation:toastin .25s ease-out; }
+  .badge-live { display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border:1px solid var(--gridline); background:var(--surface-2); border-radius:7px; font-size:11.5px; color:var(--text-secondary); }
+  .playwidget { display:inline-flex; align-items:center; gap:6px; }
+  .dot-pulse { width:7px; height:7px; border-radius:50%; background:var(--status-good); animation:livepulse 1.8s ease-in-out infinite; }
+
+  .modal-back { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:100; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .modal-box { background:var(--surface-1); border-radius:14px; width:100%; max-width:480px; padding:20px 22px; box-shadow:var(--shadow); border:1px solid var(--border); max-height:88vh; overflow-y:auto; }
+  .modal-head { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px; }
+  .modal-close { font-size:18px; color:var(--text-muted); }
+  .sensor-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid var(--gridline); font-size:12.5px; }
+  .sensor-bar-track { flex:1; height:6px; background:var(--gridline); border-radius:4px; margin:0 10px; overflow:hidden; }
+  .sensor-bar-fill { height:100%; border-radius:4px; }
+
+  @media print {
+    .sidebar, .no-print { display:none !important; }
+    .main-inner { max-width:100%; padding:0; }
+  }
+
+  /* ── 실시간 패널 검사 스캔 애니메이션 ── */
+  /* 스캔 스테이지 = 위쪽 "제품이 등장·퇴장하는 구역"(tv-flyer-zone) + 아래쪽 "고정된 조이스틱 조작부"(tv-pad-fixed).
+     조이스틱·버튼·자막은 조작부에 고정되어 제품과 함께 날아가지 않고, 제품(모니터+제품명)만 움직인다. */
+  .tv-scan-stage { position:relative; width:100%; height:430px; overflow:hidden; }
+  .tv-unit { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; }
+  .tv-flyer-zone { flex:1; width:100%; min-height:160px; position:relative; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .tv-flyer { display:flex; flex-direction:column; align-items:center; gap:8px; opacity:0; transform:scale(.85); will-change:opacity,transform; }
+  .tv-unit.state-enter .tv-flyer { animation: tv-enter .5s ease-out forwards; }
+  .tv-unit.exit-up .tv-flyer { animation: tv-exit-up 1.3s cubic-bezier(.4,0,.7,1) forwards; }
+  .tv-unit.exit-side .tv-flyer { animation: tv-exit-side 1.3s cubic-bezier(.4,0,.7,1) forwards; }
+  .tv-unit.exit-down .tv-flyer { animation: tv-exit-down 1.3s cubic-bezier(.4,0,.7,1) forwards; }
+  @keyframes tv-enter { from { opacity:0; transform:translateX(-170px) scale(.9); } to { opacity:1; transform:translateX(0) scale(1); } }
+  @keyframes tv-exit-up { 0% { opacity:1; transform:translateY(0) scale(1); } 100% { opacity:0; transform:translateY(-100px) scale(.9); } }
+  @keyframes tv-exit-side { 0% { opacity:1; transform:translateX(0) scale(1); } 100% { opacity:0; transform:translateX(180px) scale(.9); } }
+  @keyframes tv-exit-down { 0% { opacity:1; transform:translateY(0) scale(1); } 100% { opacity:0; transform:translateY(100px) scale(.9); } }
+
+  .tv-frame { position:relative; width:172px; height:108px; border-radius:10px; border:3px solid var(--baseline); background:var(--surface-2); padding:6px; transition:border-color .3s ease, box-shadow .3s ease; }
+  .tv-screen { position:relative; width:100%; height:100%; border-radius:5px; background:var(--page-bg); overflow:hidden; display:flex; align-items:center; justify-content:center; transition:background .3s ease; }
+  .tv-scanline { position:absolute; left:0; right:0; top:0; height:3px; background:var(--series-1); box-shadow:0 0 8px 1px var(--series-1); opacity:0; }
+  .tv-unit.state-scanning .tv-scanline { opacity:.9; animation: tv-scan-sweep 2s ease-in-out 1; }
+  .tv-unit.state-pass .tv-frame, .tv-unit.state-fail .tv-frame { animation: tv-flash .5s ease-out 1; }
+  .tv-unit.state-pass .tv-frame { border-color:var(--status-good); box-shadow:0 0 18px 2px color-mix(in srgb, var(--status-good) 45%, transparent); }
+  .tv-unit.state-pass .tv-screen { background:color-mix(in srgb, var(--status-good) 22%, var(--page-bg)); }
+  .tv-unit.state-fail .tv-frame { border-color:var(--status-critical); box-shadow:0 0 18px 2px color-mix(in srgb, var(--status-critical) 45%, transparent); }
+  .tv-unit.state-fail .tv-screen { background:color-mix(in srgb, var(--status-critical) 22%, var(--page-bg)); }
+  @keyframes tv-scan-sweep { 0% { top:0; } 50% { top:calc(100% - 3px); } 100% { top:0; } }
+  @keyframes tv-flash { 0%,100% { filter:brightness(1); } 40% { filter:brightness(1.6); } }
+  .tv-glyph { font-size:11px; font-family:'IBM Plex Mono',monospace; color:var(--text-secondary); text-align:center; line-height:1.5; }
+  .tv-stand { width:46px; height:10px; border-radius:0 0 4px 4px; background:var(--baseline); margin-top:-2px; }
+  .tv-readout { font-family:'IBM Plex Mono',monospace; font-size:12px; text-align:center; color:var(--text-primary); min-height:20px; }
+  .tv-readout .tv-cls { font-weight:700; }
+  .tv-unit.state-pass .tv-readout .tv-cls { color:var(--status-good); }
+  .tv-unit.state-fail .tv-readout .tv-cls { color:var(--status-critical); }
+
+  /* 한글 자막 — 이동중 → 스캔중 → CLASS n → 적합/불량 순서로 갱신 (조작부에 고정, 제품과 함께 움직이지 않음) */
+  .tv-caption { height:26px; font-size:18px; font-weight:700; letter-spacing:.02em; text-align:center; color:var(--text-secondary); transition:color .2s ease; }
+  .tv-caption.is-pass { color:var(--status-good); }
+  .tv-caption.is-fail { color:var(--status-critical); }
+
+  /* 게임 조이스틱 조작부 — 화면 하단에 고정되어 제품 등장·퇴장 애니메이션과 무관하게 항상 같은 자리에 있다.
+     조이스틱이 왼쪽, 판정 버튼 3개(빨강·초록·빨강 = 0/1/2)가 오른쪽에 나란히 배치된 직사각형 패널.
+     스틱은 스캔 중엔 흔들리다가 판정 방향(0=위·1=오른쪽·2=아래)으로 기울고, 판정된 CLASS 버튼 하나만 점등된다 */
+  .tv-pad-fixed { flex:none; width:100%; display:flex; flex-direction:column; align-items:center; gap:8px; padding-bottom:10px; }
+  .tv-pad { display:flex; flex-direction:row; align-items:center; justify-content:center; gap:18px; padding:16px 20px; border-radius:16px; background:var(--surface-2); border:1px solid var(--border); max-width:100%; box-sizing:border-box; }
+  .tv-joystick-base { position:relative; width:110px; height:110px; flex:none; border-radius:50%; background:var(--surface-1); border:3px solid var(--baseline); box-shadow:inset 0 2px 8px rgba(0,0,0,.25); }
+  .tv-joystick-stick { position:absolute; top:50%; left:50%; width:48px; height:48px; border-radius:50%; background:radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--baseline) 55%, white), var(--baseline)); box-shadow:0 4px 10px rgba(0,0,0,.3); transform:translate(-50%,-50%); transition:transform .45s cubic-bezier(.4,0,.2,1), background .3s ease; }
+  .tv-unit.state-scanning .tv-joystick-stick { animation:tv-stick-search 1.4s ease-in-out infinite; }
+  @keyframes tv-stick-search {
+    0%,100% { transform:translate(-50%,-50%); }
+    25% { transform:translate(calc(-50% - 15px), calc(-50% - 13px)); }
+    50% { transform:translate(calc(-50% + 15px), calc(-50% + 11px)); }
+    75% { transform:translate(calc(-50% - 11px), calc(-50% + 15px)); }
+  }
+  .tv-unit.dir-up .tv-joystick-stick { transform:translate(-50%, calc(-50% - 28px)); background:radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--status-critical) 55%, white), var(--status-critical)); }
+  .tv-unit.dir-down .tv-joystick-stick { transform:translate(-50%, calc(-50% + 28px)); background:radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--status-serious) 55%, white), var(--status-serious)); }
+  .tv-unit.dir-side .tv-joystick-stick { transform:translate(calc(-50% + 28px), -50%); background:radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--status-good) 55%, white), var(--status-good)); }
+  .tv-btn-group { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .tv-btn-row { display:flex; gap:14px; }
+  .tv-btn { width:42px; height:42px; flex:none; border-radius:50%; border:3px solid var(--border); opacity:.32; transition:opacity .25s ease, box-shadow .25s ease, transform .15s ease;
+    display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:800; color:rgba(0,0,0,.55); }
+  .tv-btn-0, .tv-btn-2 { background:var(--status-critical); }
+  .tv-btn-1 { background:var(--status-good); }
+  .tv-btn.lit { opacity:1; transform:scale(1.15); color:#fff; }
+  .tv-btn-0.lit, .tv-btn-2.lit { box-shadow:0 0 14px 5px color-mix(in srgb, var(--status-critical) 55%, transparent); }
+  .tv-btn-1.lit { box-shadow:0 0 14px 5px color-mix(in srgb, var(--status-good) 55%, transparent); }
+  .tv-btn-label-row { display:flex; gap:14px; }
+  .tv-btn-label-row span { width:42px; font-size:11.5px; text-align:center; color:var(--text-muted); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+
+/* ───────────────────────── 상수: 공정/제품 모델 ───────────────────────── */
+const C = { A_31:'#7ba6d9', T_31:'#98a6b8', O_31:'#8ac9ad' };
+const LINE_COLOR_VAR = { T010305:'--series-1', T010306:'--series-2', T050304:'--series-3', T050307:'--series-4', T100304:'--series-5', T100306:'--series-6' };
+/* 실제 model_reg_final.py / preprocess.py 파이프라인을 train.csv+train_2.csv(908행)로 재실행해 확정한 값 */
+const HIGH = 0.5349;   /* 실측 Y_Class 1↔2 경계 (0.534843~0.534951) */
+const DEFAULT_THRESHOLD = 0.5251; /* LOW: 실측 Y_Class 0↔1 경계 (0.525067~0.525086), 필터에서 조정 가능 */
+const SIGMA = 2; /* 예측오차 이상치 판정 표준편차 배수 */
+/* 0=미달(불량) · 1=적합 · 2=초과(불량) — 세 값은 서로 독립적으로 다중 선택 가능한 필터 */
+const CLSNAME = { 0:'0 미달', 1:'1 적합', 2:'2 초과' };
+const CLASS_COLOR_VAR = { 0:'--status-critical', 1:'--status-good', 2:'--status-serious' };
+const META = {
+  A_31:{ lines:['T010305','T010306','T050304','T050307'], mu:0.53169, sd:0.00985, noise:0.01500, w:0.348, model:'A_31' },
+  T_31:{ lines:['T100304','T100306'], mu:0.53030, sd:0.00467, noise:0.00567, w:0.641, model:'T_31' },
+  O_31:{ lines:['T100304','T100306'], mu:0.53136, sd:0.00398, noise:0.00567, w:0.011, model:'T_31' }
+};
+const LINES = ['T010305','T010306','T050304','T050307','T100304','T100306'];
+/* XGBoost + SHAP TreeExplainer 실제 결과 (train.csv+train_2.csv, 33개 확정피처 기준) */
+const SHAP = {
+  A_31:[['X_1486',0.00132],['X_1012',0.00099],['X_2051',0.00090],['X_1127',0.00087],['X_1633',0.00087],['X_240',0.00085],['X_994',0.00078],['X_940',0.00076],['X_1047',0.00073],['X_1532',0.00070]],
+  T_31:[['X_73',0.00206],['X_56',0.00110],['X_90',0.00101],['X_21',0.00074],['X_890',0.00066],['X_49',0.00042],['X_468',0.00039],['X_757',0.00031],['X_708',0.00028],['X_448',0.00028]]
+};
+const PERF = {
+  A_31:{ rmse:'0.00825', r2:'0.1330', mape:'1.147%', n:'33개' },
+  T_31:{ rmse:'0.00312', r2:'0.5492', mape:'0.426%', n:'33개' }
+};
+/* 센서(피처) 코드가 실제로 측정하는 항목 — 디스플레이 패널 공정(증착·노광·식각·큐어) 계측 항목 기준 라벨 */
+const SENSOR_LABEL = {
+  X_1486:'칠러 온도', X_1012:'소유량·소신호', X_2051:'노즐 압력 계열', X_1127:'칠러 온도 계열', X_1633:'유량·파워 계열',
+  X_240:'클린룸 습도 계열', X_994:'정렬 오차 계열', X_940:'노광 노출량', X_1047:'기판 반송 속도', X_1532:'코팅막 두께 편차',
+  X_73:'소유량·소신호', X_56:'진공 베이스압력 계열', X_90:'슬롯·포지션 ID', X_21:'기판 온도', X_890:'큐어·베이크 온도',
+  X_49:'스퍼터 전력', X_468:'가스 유량비', X_757:'챔버 내부 압력', X_708:'전극 간격', X_448:'식각 시간'
+};
+/* 센서(피처)별 현장 조치 가이드 — 원인조치_매핑표 시트의 '조치가이드' 개념을 센서 카테고리 기준으로 룰화 */
+const ACTION_GUIDE = {
+  X_1486:'칠러 설정온도·냉각수 유량 점검', X_1012:'미소유량계 영점 재보정, 배관 막힘 확인', X_2051:'노즐 압력 레귤레이터·가스 라인 누설 점검',
+  X_1127:'칠러 순환 배관 온도 편차 점검', X_1633:'MFC 유량 컨트롤러 교정, RF 파워 서플라이 점검', X_240:'클린룸 항온항습기 가동상태 점검',
+  X_994:'웨이퍼·기판 얼라인먼트 장비 재조정', X_940:'노광기 광원 출력·노출시간 캘리브레이션', X_1047:'반송 로봇 속도 프로파일 점검',
+  X_1532:'코팅 공정 균일도(스핀/증착) 점검', X_73:'미소유량계 영점 재보정, 배관 막힘 확인', X_56:'진공 펌프·베이스압력 게이지 점검',
+  X_90:'슬롯 센서·포지션 인식 오류 점검', X_21:'기판 히터 온도 균일도 점검', X_890:'큐어·베이크 오븐 온도 프로파일 점검',
+  X_49:'스퍼터 타겟 전력 안정성 점검', X_468:'가스 믹싱 비율 MFC 점검', X_757:'챔버 압력 게이지·배기 밸브 점검',
+  X_708:'전극 갭 얼라인먼트 재조정', X_448:'식각 공정 타이머·엔드포인트 검출 점검'
+};
+function actionGuideFor(feat){ return ACTION_GUIDE[feat] || '해당 센서 계측값 이상 여부 현장 점검 필요'; }
+
+/* ───────────────────────── localStorage 저장/복원 ───────────────────────── */
+const STORAGE_KEY = 'qc_dashboard_v1';
+function loadPersisted(){
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (p.codes) p.codes = new Set(p.codes);
+    if (p.lines) p.lines = new Set(p.lines);
+    if (p.statusSet) p.statusSet = new Set(p.statusSet);
+    return p;
+  } catch (e) { return null; }
+}
+function savePersisted(obj){
+  try {
+    const out = { ...obj, codes: Array.from(obj.codes), lines: Array.from(obj.lines), statusSet: Array.from(obj.statusSet) };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(out));
+  } catch (e) {}
+}
+
+/* ───────────────────────── 핸들러(이벤트) 레지스트리 ───────────────────────── */
+let H = {};
+let hid = 0;
+function h(fn){ const id = 'h' + (hid++); H[id] = fn; return id; }
+
+/* ───────────────────────── AI 에이전트 분석(규칙 기반 자동 서술 · Grok API 대체 가능) ───────────────────────── */
+function summarizeForNarrative(rows, prevRows){
+  if (!rows.length) return null;
+  const total = rows.length;
+  const defectN = rows.filter(r=>r.ac!==1).length;
+  const dr = defectN/total*100;
+  const prevDr = prevRows.length ? prevRows.filter(r=>r.ac!==1).length/prevRows.length*100 : dr;
+  const delta = dr - prevDr;
+  const anomN = rows.filter(r=>r.anom).length;
+  const sensorTally = {};
+  rows.filter(r=>r.anom).forEach(r => r.contrib.forEach(c => { sensorTally[c.feat] = (sensorTally[c.feat]||0) + Math.abs(c.v); }));
+  const topSensors = Object.entries(sensorTally).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([f]) => f + (SENSOR_LABEL[f] ? '(' + SENSOR_LABEL[f] + ')' : ''));
+  return { total, defectN, dr, delta, anomN, topSensors };
+}
+function generateNarrative(rows, prevRows, scopeLabel){
+  const sum = summarizeForNarrative(rows, prevRows);
+  if (!sum) return scopeLabel + '에 해당하는 데이터가 없습니다. 필터 조건을 확인해 주세요.';
+  const trendWord = sum.delta > 0.3 ? '증가' : (sum.delta < -0.3 ? '감소' : '유지');
+  let text = scopeLabel + '은(는) 최근 ' + sum.total.toLocaleString() + '건 중 불량(미달·초과) ' + sum.defectN + '건(' + sum.dr.toFixed(1) + '%), 예측 기반 이상탐지 ' + sum.anomN + '건으로 집계되며, ';
+  text += '이전 동일 기간 대비 불량률이 ' + Math.abs(sum.delta).toFixed(1) + '%p ' + trendWord + '했습니다.';
+  if (sum.topSensors.length) text += ' 이상·불량 발생과 연관성이 높은 센서는 ' + sum.topSensors.join(', ') + ' 순으로 나타나, 해당 계측값 우선 점검을 권장합니다.';
+  text += sum.dr > 3 ? ' 관리기준(3%)을 초과한 상태로 즉시 원인 분석이 필요합니다.' : ' 관리기준(3%) 이내로 안정적인 수준입니다.';
+  return text;
+}
+/* 불량(ac!==1) 제품들의 SHAP 기여도 |v| 합산 랭킹 — 보고서의 "불량 원인 센서" 표/라인별 분해에 재사용 */
+function topSensorsFor(subset, n){
+  const tally = {};
+  subset.forEach(r => r.contrib.forEach(c => { tally[c.feat] = (tally[c.feat] || 0) + Math.abs(c.v); }));
+  return Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, n || 10)
+    .map(([feat, val]) => ({ feat, label: SENSOR_LABEL[feat] || '', val }));
+}
+
+/* ───────────────────────── SPC p-관리도 SVG (report_6_spc.html의 svg_pchart를 그대로 JS로 이식) ─────────────────────────
+   p_i = defects_i/totals_i, p̄ = sum(defects)/sum(totals), 관리한계 = p̄ ± 3*sqrt(p̄(1-p̄)/n_i).
+   표본 0인 날은 포인트를 그리지 않는다(구멍으로 남김, 임의 보간 없음). */
+function svgPChart(dates, totals, defects, ink, muted, gridColor, clColor, limitColor, oobColor, W, H, bandFill){
+  W = W || 900; H = H || 260; bandFill = bandFill || 'rgba(120,120,120,.12)';
+  const idx = []; for (let i = 0; i < totals.length; i++) if (totals[i] > 0) idx.push(i);
+  const nTotal = totals.reduce((a, b) => a + b, 0);
+  const dTotal = defects.reduce((a, b) => a + b, 0);
+  const pbar = nTotal ? dTotal / nTotal : 0;
+  const pts = idx.map(i => {
+    const n = totals[i], p = defects[i] / n;
+    const sigma = n > 0 ? Math.sqrt(pbar * (1 - pbar) / n) : 0;
+    const ucl = Math.min(1, pbar + 3 * sigma), lcl = Math.max(0, pbar - 3 * sigma);
+    return { i, p, ucl, lcl, oob: p > ucl || p < lcl };
+  });
+  const n = Math.max(1, dates.length);
+  const padL = 40, padR = 14, padT = 16, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  let yMax = pts.length ? Math.max(pbar * 1.2, ...pts.map(pt => Math.max(pt.ucl, pt.p) * 1.15)) : Math.max(pbar * 1.4, 0.05);
+  yMax = Math.max(yMax, 0.02);
+  const xf = (i) => padL + (i + 0.5) * (plotW / n);
+  const yf = (val) => padT + plotH - (val / yMax) * plotH;
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const parts = [];
+  [0, 0.25, 0.5, 0.75, 1].forEach(frac => {
+    const gy = padT + plotH * (1 - frac);
+    parts.push('<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" stroke="' + gridColor + '" stroke-width="1"/>');
+    parts.push('<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" font-size="9" fill="' + muted + '" text-anchor="end">' + (yMax * frac * 100).toFixed(0) + '%</text>');
+  });
+  if (pts.length) {
+    const bandTop = [], bandBot = [];
+    pts.forEach(pt => {
+      const x0 = padL + pt.i * (plotW / n), x1 = padL + (pt.i + 1) * (plotW / n);
+      bandTop.push(x0.toFixed(1) + ',' + yf(pt.ucl).toFixed(1) + ' ' + x1.toFixed(1) + ',' + yf(pt.ucl).toFixed(1));
+      bandBot.push(x1.toFixed(1) + ',' + yf(pt.lcl).toFixed(1) + ' ' + x0.toFixed(1) + ',' + yf(pt.lcl).toFixed(1));
+    });
+    const poly = bandTop.join(' ') + ' ' + bandBot.slice().reverse().join(' ');
+    parts.push('<polygon points="' + poly + '" fill="' + bandFill + '"/>');
+    pts.forEach(pt => {
+      const x0 = padL + pt.i * (plotW / n), x1 = padL + (pt.i + 1) * (plotW / n);
+      parts.push('<line x1="' + x0.toFixed(1) + '" y1="' + yf(pt.ucl).toFixed(1) + '" x2="' + x1.toFixed(1) + '" y2="' + yf(pt.ucl).toFixed(1) + '" stroke="' + limitColor + '" stroke-width="1" stroke-dasharray="3,2"/>');
+      parts.push('<line x1="' + x0.toFixed(1) + '" y1="' + yf(pt.lcl).toFixed(1) + '" x2="' + x1.toFixed(1) + '" y2="' + yf(pt.lcl).toFixed(1) + '" stroke="' + limitColor + '" stroke-width="1" stroke-dasharray="3,2"/>');
+    });
+  }
+  const cly = yf(pbar);
+  parts.push('<line x1="' + padL + '" y1="' + cly.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + cly.toFixed(1) + '" stroke="' + clColor + '" stroke-width="1.5"/>');
+  parts.push('<text x="' + (W - padR) + '" y="' + (cly - 4).toFixed(1) + '" font-size="9" fill="' + clColor + '" text-anchor="end">CL ' + (pbar * 100).toFixed(1) + '%</text>');
+  if (pts.length >= 2) {
+    const linePts = pts.map(pt => xf(pt.i).toFixed(1) + ',' + yf(pt.p).toFixed(1)).join(' ');
+    parts.push('<polyline points="' + linePts + '" fill="none" stroke="' + ink + '" stroke-width="1.6" stroke-linejoin="round"/>');
+  }
+  pts.forEach(pt => {
+    const cx = xf(pt.i), cy = yf(pt.p);
+    const col = pt.oob ? oobColor : ink;
+    const r = pt.oob ? 4.2 : 3;
+    parts.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + r + '" fill="' + col + '"/>');
+    if (pt.oob) parts.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (r + 2.5) + '" fill="none" stroke="' + oobColor + '" stroke-width="1.3"/>');
+  });
+  const labelStride = n <= 10 ? 1 : (n <= 20 ? 2 : Math.max(1, Math.floor(n / 10)));
+  dates.forEach((dt, i) => {
+    if (i % labelStride === 0) {
+      const label = dt.length === 10 ? dt.slice(5) : dt;
+      parts.push('<text x="' + xf(i).toFixed(1) + '" y="' + (H - 8) + '" font-size="9" fill="' + muted + '" text-anchor="middle">' + esc(label) + '</text>');
+    }
+  });
+  const oobN = pts.filter(pt => pt.oob).length;
+  return { svg: '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img">' + parts.join('') + '</svg>', oobN, pbar };
+}
+
+/* ───────────────────────── 가로 막대(라인별 불량률) — 데이터 끝 둥근 처리, report_6_spc.html의 svg_hbar 이식 ───────────────────────── */
+function svgHBar(items, colorFn, ink, muted, W, barH, gap, labelW, valueFmt){
+  W = W || 460; barH = barH || 20; gap = gap || 11;
+  const n = items.length;
+  labelW = labelW || Math.max(64, Math.min(200, Math.round(W * 0.34)));
+  const rightPad = 50;
+  const plotW = W - labelW - rightPad;
+  const maxV = Math.max(1e-9, ...items.map(it => it.value));
+  const H = n * (barH + gap) + gap;
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const parts = [];
+  items.forEach((it, i) => {
+    const y = gap + i * (barH + gap);
+    let w = Math.max(3, (it.value / maxV) * plotW);
+    const col = colorFn(i, it);
+    const r = Math.min(3, barH / 2, w / 2);
+    const x = labelW;
+    const path = 'M' + x + ',' + y + ' H' + (x + w - r) + ' A' + r + ',' + r + ' 0 0 1 ' + (x + w) + ',' + (y + r)
+      + ' V' + (y + barH - r) + ' A' + r + ',' + r + ' 0 0 1 ' + (x + w - r) + ',' + (y + barH) + ' H' + x + ' Z';
+    parts.push('<text x="' + (labelW - 8) + '" y="' + (y + barH * 0.68).toFixed(1) + '" font-size="11.5" fill="' + ink + '" text-anchor="end">' + esc(it.label) + '</text>');
+    parts.push('<path d="' + path + '" fill="' + col + '"/>');
+    parts.push('<text x="' + (labelW + w + 8).toFixed(1) + '" y="' + (y + barH * 0.68).toFixed(1) + '" font-size="11" fill="' + muted + '">' + (valueFmt ? valueFmt(it.value) : it.value) + '</text>');
+  });
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img">' + parts.join('') + '</svg>';
+}
+
+/* ───────────────────────── 보고서 다운로드 — https://claude.ai/code/artifact/56358395-8d92-4c32-842e-fa31913a6d2d
+   (SPC 관리도 보고서, 당일/주간/월간 탭)와 동일한 구조·CSS·차트를 실시간 대시보드 데이터로 그대로 생성 ───────────────────────── */
+const REPORT_PROBLEM_THRESHOLD = 3; /* 관리기준(불량률 3%) — 대시보드 전역에서 이미 쓰는 것과 동일 기준 */
+const REPORT_CAT3 = ['#2a78d6', '#eb6834', '#1baf7a'];
+function fmtPct1(x){ return x == null ? '-' : (x * 100).toFixed(1) + '%'; }
+
+/* 상위 센서 목록의 SHAP 분포를 근거로 "원인 분석" 문단을 만든다 — 1위가 나머지를 합친 것보다 큰지
+   (단일 원인 집중 vs 복합 원인), 상위 항목이 같은 카테고리로 몰려있는지를 실제 수치로 판단한다 */
+function sensorCauseText(items){
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (!items.length) return '';
+  const top = items[0];
+  const restSum = items.slice(1).reduce((a, b) => a + b.val, 0);
+  let s;
+  if (top.val > restSum) {
+    s = `1위 ${esc(top.feat)}(${esc(top.label || '-')})의 기여도 합 ${top.val.toFixed(3)}은 2~${items.length}위를 모두 합친 값(${restSum.toFixed(3)})보다 커서, `
+      + `여러 요인이 고르게 분산된 결과가 아니라 <b>단일 원인에 쏠린 이상</b>일 가능성이 높습니다.`;
+  } else {
+    const share = top.val / (top.val + restSum || 1);
+    s = `1위 ${esc(top.feat)}(${esc(top.label || '-')})가 전체의 ${fmtPct1(share)} 비중으로 가장 크지만 나머지 항목과 격차가 크지 않아, `
+      + `<b>여러 요인이 복합적으로 작용</b>하고 있는 것으로 보입니다.`;
+  }
+  const counts = {};
+  items.forEach(it => { const key = it.label || '미분류'; counts[key] = (counts[key] || 0) + 1; });
+  const topCat = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  if (topCat && topCat[1] >= 3) {
+    s += ` 상위 ${items.length}개 중 ${topCat[1]}개가 <b>${esc(topCat[0])}</b> 계열이라, 해당 계통 전반의 이상일 가능성도 함께 봐야 합니다.`;
+  }
+  return `<p class="lowline"><b>원인 분석</b> — ${s}</p>`;
+}
+/* 상위 센서들의 (중복 제거한) 카테고리별로 조치가이드를 매칭해 ①②③ 순서로 나열, 표본이 적으면 caveat 추가 */
+function sensorActionText(items, n){
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (!items.length) return '';
+  const circled = ['①', '②', '③', '④', '⑤', '⑥'];
+  const seen = new Set();
+  const steps = [];
+  items.slice(0, 5).forEach(it => {
+    const key = it.label || it.feat;
+    if (seen.has(key)) return;
+    seen.add(key);
+    steps.push(`${esc(it.feat)}(${esc(it.label || '-')}) — ${esc(actionGuideFor(it.feat))}`);
+  });
+  const parts = steps.map((t, i) => circled[i] + ' ' + t);
+  if (n < 10) parts.push((circled[parts.length] || '·') + ` 표본 수(n=${n})가 적어 위 원인 순위는 참고용으로 활용하고 표본 확대 후 재검토 권장.`);
+  return `<p class="lowline"><b>조치 방안</b> — ${parts.join(' ')}</p>`;
+}
+
+function buildReportHtml(v, s, periods){
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const genAt = new Date().toLocaleString('ko-KR');
+
+  const panel = (title, body) => `<section class="pnl"><h2>${esc(title)}</h2>${body}</section>`;
+
+  const periodBlock = (key, label, ctx) => {
+    const pc = svgPChart(ctx.dates, ctx.totals, ctx.defects, 'var(--ink)', 'var(--muted)', 'var(--hairline)',
+      'var(--accent)', 'var(--limit)', '#d03b3b', 980, 250, 'var(--band)');
+    const dText = ctx.rateDelta == null ? 'N/A' : (Math.abs(ctx.rateDelta) < 0.0005 ? '±0.0%p'
+      : (ctx.rateDelta > 0 ? '+' : '') + (ctx.rateDelta * 100).toFixed(1) + '%p');
+    const dCol = ctx.rateDelta == null || Math.abs(ctx.rateDelta) < 0.0005 ? 'var(--muted)'
+      : (ctx.rateDelta > 0 ? '#d03b3b' : 'var(--status-good)');
+    const oobNote = pc.oobN
+      ? `<p class="cap">⚠ 관리한계(UCL/LCL, p̄±3σ)를 벗어난 날이 ${pc.oobN}건 있습니다. 표본 수(n)가 적은 날은 관리한계가 넓어져 자연스럽게 발생할 수 있으니 원인 센서 순위와 함께 확인하십시오.</p>`
+      : `<p class="cap">이 기간 모든 일자가 관리한계(UCL/LCL) 이내입니다.</p>`;
+
+    const kgrid = `<div class="kgrid5">
+      <div class="kc"><div class="kl">표본 수 (n)</div><div class="kv">${ctx.total.toLocaleString()}</div></div>
+      <div class="kc"><div class="kl">부적합 수</div><div class="kv" style="color:#d03b3b">${ctx.defect.toLocaleString()}</div></div>
+      <div class="kc"><div class="kl">CL (p̄)</div><div class="kv">${(pc.pbar * 100).toFixed(1)}%</div></div>
+      <div class="kc"><div class="kl">관리이탈 포인트</div><div class="kv" style="color:${pc.oobN ? '#d03b3b' : 'var(--ink)'}">${pc.oobN}건</div></div>
+      <div class="kc"><div class="kl">전기간 대비</div><div class="kv" style="color:${dCol}">${dText}</div></div>
+    </div>`;
+
+    const lineEntries = Object.entries(ctx.lineRate).sort((a, b) => a[1].rate - b[1].rate);
+    const lineItems = lineEntries.map(([line, o]) => ({ label: line + ' (n=' + o.n + ')', value: o.rate }));
+    const lineSvg = lineItems.length
+      ? svgHBar(lineItems, (i) => REPORT_CAT3[i % 3], 'var(--ink)', 'var(--muted)', 460, 20, 11, null, fmtPct1)
+      : '<p class="cap">데이터 없음</p>';
+    const problems = lineEntries.filter(([, o]) => o.rate * 100 > REPORT_PROBLEM_THRESHOLD);
+    const causeHtml = problems.length
+      ? problems.map(([line, o]) => `<p class="lowline"><b>${esc(line)}</b> (n=${o.n}, 예측률 ${fmtPct1(o.rate)}) — `
+          + `관리기준(${REPORT_PROBLEM_THRESHOLD}%)을 초과했습니다. 아래 불량 원인 센서를 우선 점검하십시오.</p>`).join('')
+      : `<p class="cap">모든 라인이 관리기준(${REPORT_PROBLEM_THRESHOLD}%) 이내입니다.</p>`;
+
+    const sensorTableHtml = (items) => !items.length ? '<p class="cap">불량 예측 없음</p>' : `
+      <table class="tbl6"><thead><tr><th>#</th><th>센서</th><th>카테고리</th><th>기여도 합</th></tr></thead><tbody>
+      ${items.map((it, i) => `<tr><td class="num">${i + 1}</td><td class="mono">${esc(it.feat)}</td>`
+        + `<td>${esc(it.label || '-')}</td><td class="num mono">${it.val.toFixed(4)}</td></tr>`).join('')}
+      </tbody></table>${sensorCauseText(items)}${sensorActionText(items, ctx.total)}`;
+    const sensorSection = problems.length
+      ? problems.map(([line, o]) => {
+          const items = (ctx.lineSensorTop && ctx.lineSensorTop[line]) || [];
+          return `<div class="sensor-block"><div class="sensor-block-h">${esc(line)} (예측률 ${fmtPct1(o.rate)})</div>`
+            + `<table class="tbl6"><thead><tr><th>#</th><th>센서</th><th>카테고리</th><th>기여도 합</th></tr></thead><tbody>`
+            + items.map((it, i) => `<tr><td class="num">${i + 1}</td><td class="mono">${esc(it.feat)}</td>`
+                + `<td>${esc(it.label || '-')}</td><td class="num mono">${it.val.toFixed(4)}</td></tr>`).join('')
+            + `</tbody></table>${sensorCauseText(items)}${sensorActionText(items, o.n)}</div>`;
+        }).join('')
+      : sensorTableHtml(ctx.topSensorsOverall || []);
+
+    return `<div class="period-panel" id="rp-${key}">
+      ${panel('불량률 관리도 (p-chart) — ' + esc(ctx.dateLabel), pc.svg + oobNote)}
+      ${kgrid}
+      <div class="row2">
+        ${panel('라인별 불량 예측률', lineSvg + causeHtml)}
+        ${panel('불량 원인 센서' + (problems.length ? ' — 라인별' : ''), sensorSection)}
+      </div>
+    </div>`;
+  };
+
+  const tabs = ['daily', 'weekly', 'monthly'].map(k =>
+    `<button class="rtab" data-target="rp-${k}" onclick="rpSwitch('${k}')">${{ daily: '당일', weekly: '주간', monthly: '월간' }[k]}</button>`
+  ).join('');
+  const panels = periodBlock('daily', '당일', periods.daily) + periodBlock('weekly', '주간', periods.weekly) + periodBlock('monthly', '월간', periods.monthly);
+
+  /* 결과보고서 — 탭과 무관하게 항상 보이는 종합 섹션. 당일/주간/월간 세 기간의 1위 원인 센서가
+     일관되는지를 비교해 "일시적 노이즈"인지 "구조적 원인"인지 판단하고, 월간 기준 심각도 순으로
+     우선순위 조치 방안을 긴급/중요/권장 태그로 랭킹한다. */
+  const monthly = periods.monthly;
+  const monthlyProblems = Object.entries(monthly.lineRate)
+    .filter(([, o]) => o.rate * 100 > REPORT_PROBLEM_THRESHOLD)
+    .sort((a, b) => b[1].rate - a[1].rate);
+  const resultItems = monthlyProblems.map(([code, o]) => {
+    const tops = ['daily', 'weekly', 'monthly'].map(k => {
+      const t = (periods[k].lineSensorTop[code] || [])[0];
+      return t ? t.feat : null;
+    }).filter(Boolean);
+    const persistent = tops.length >= 2 && tops.every(f => f === tops[0]);
+    const topInfo = (monthly.lineSensorTop[code] || [])[0];
+    let text = `<b>${esc(code)} 라인</b> — `;
+    if (persistent && topInfo) {
+      text += `당일·주간·월간 전 기간에서 <b>${esc(topInfo.feat)}(${esc(topInfo.label || '-')})</b>가 예외 없이 원인 1위를 차지했습니다. 일시적 노이즈가 아니라 <b>구조적 원인</b>으로 판단됩니다.`;
+    } else if (topInfo) {
+      text += `기간별로 주요 원인 센서가 달라져(월간 기준 1위: ${esc(topInfo.feat)}, ${esc(topInfo.label || '-')}), 여러 요인이 번갈아 작용하는 것으로 보입니다.`;
+    } else {
+      text += `월간 예측률 ${fmtPct1(o.rate)}로 관리기준을 초과했으나 원인 센서 데이터가 부족합니다.`;
+    }
+    return `<li>${text}</li>`;
+  });
+  if (!resultItems.length) resultItems.push('<li>이번 기간(월간 기준) 모든 제품군이 관리기준 이내로, 특별한 구조적 원인이 관찰되지 않았습니다.</li>');
+
+  const tagOf = (i) => i === 0 ? ['urgent', '긴급'] : (i <= 2 ? ['high', '중요'] : ['normal', '권장']);
+  const actionItems = monthlyProblems.map(([code, o], i) => {
+    const top = (monthly.lineSensorTop[code] || [])[0];
+    const [tagCls, tagLabel] = tagOf(i);
+    if (!top) return `<li><span class="tag ${tagCls}">${tagLabel}</span><b>${esc(code)}</b> — 원인 센서 데이터 부족, 현장 전수 점검 필요</li>`;
+    return `<li><span class="tag ${tagCls}">${tagLabel}</span><b>${esc(code)} ${esc(top.label || top.feat)}</b> — ${esc(actionGuideFor(top.feat))}</li>`;
+  });
+  if (!actionItems.length) {
+    actionItems.push('<li><span class="tag normal">권장</span>현재 상태를 유지하며 정기 모니터링만으로 충분합니다.</li>');
+  } else {
+    actionItems.push('<li><span class="tag normal">권장</span>표본이 적은 라인은 데이터가 누적되는 대로 재검증 권장.</li>');
+  }
+
+  const summarySection = `<section class="pnl summary">
+    <h2>결과보고서</h2>
+    <div class="subh">결과</div>
+    <ol>${resultItems.join('')}</ol>
+    <div class="subh">우선순위 조치 방안</div>
+    <ol class="actions">${actionItems.join('')}</ol>
+  </section>`;
+
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"/>
+<title>불량률 관리도 보고서 ${esc(s.refDate)}</title>
+<style>
+:root{ color-scheme:light;
+  --page:#eef1f4; --surface:#ffffff; --ink:#10151c; --ink2:#33404d; --muted:#64707d;
+  --hairline:#d7dee4; --rule:#b9c4cd; --accent:#1c4e80; --limit:#8a97a3; --band:rgba(28,78,128,.08);
+  --status-good:#0ca30c;
+}
+@media (prefers-color-scheme: dark){ :root{ color-scheme:dark;
+  --page:#0c1013; --surface:#161b20; --ink:#e7edf2; --ink2:#c0cad2; --muted:#8b98a3;
+  --hairline:#262e35; --rule:#3c454e; --accent:#7db1ea; --limit:#5c6873; --band:rgba(125,177,234,.10);
+  --status-good:#0ca30c;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;line-height:1.55}
+.wrap{max-width:1040px;margin:0 auto;padding:34px 30px 70px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:16px;flex-wrap:wrap;gap:10px}
+.brand{font-family:"Consolas","D2Coding",monospace;font-size:11px;color:var(--accent);letter-spacing:.08em}
+.h1{font-family:"Segoe UI Semibold","Malgun Gothic",sans-serif;font-size:24px;font-weight:700;margin:4px 0 2px}
+.meta{font-family:"Consolas","D2Coding",monospace;font-size:10.5px;color:var(--muted);text-align:right;line-height:1.7}
+.pnl{background:var(--surface);border:1px solid var(--rule);padding:16px 18px;margin-bottom:14px}
+.pnl h2{font-family:"Segoe UI Semibold","Malgun Gothic",sans-serif;font-size:13px;margin:0 0 12px;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em}
+.cap{font-size:11.5px;color:var(--muted);margin:10px 2px 0}
+.rtabs{display:flex;gap:6px;margin:0 0 18px}
+.rtab{font-size:13px;font-weight:700;padding:8px 18px;background:var(--surface);border:1px solid var(--rule);color:var(--muted);cursor:pointer}
+.rtab.active{color:#fff;background:var(--accent);border-color:var(--accent)}
+.period-panel{display:none}
+.period-panel.active{display:block}
+.kgrid5{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:14px}
+.kc{background:var(--surface);padding:10px 14px}
+.kl{font-size:10.5px;color:var(--muted)}
+.kv{font-family:"Consolas","D2Coding",monospace;font-size:19px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.row2 .pnl{margin-bottom:0}
+table.tbl6{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
+table.tbl6 th{text-align:left;color:var(--muted);font-weight:700;padding:7px 8px;border-bottom:1px solid var(--rule);white-space:nowrap}
+table.tbl6 th:first-child, table.tbl6 td:first-child{width:26px}
+table.tbl6 th:nth-child(2){width:64px} table.tbl6 th:nth-child(3){width:130px} table.tbl6 th:nth-child(4){width:76px}
+table.tbl6 td.num{text-align:right}
+table.tbl6 td{padding:6px 8px;border-bottom:1px solid var(--hairline);vertical-align:middle;line-height:1.4}
+table.tbl6 td.small{color:var(--ink2);font-size:11.5px;line-height:1.4}
+table.tbl6 td.mono{font-family:"Consolas","D2Coding",monospace}
+.lowline{font-size:12px;color:var(--ink2);line-height:1.6;margin:12px 2px 0;padding-top:10px;border-top:1px dashed var(--rule)}
+.sensor-block + .sensor-block{margin-top:16px;padding-top:14px;border-top:1px solid var(--rule)}
+.sensor-block-h{font-size:12px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.foot{margin-top:22px;font-family:"Consolas","D2Coding",monospace;font-size:10px;color:var(--muted)}
+.summary{border-top:3px solid var(--ink);margin-top:6px}
+.summary h2{font-size:14px}
+.summary .subh{font-size:12px;font-weight:700;color:var(--ink);margin:16px 0 8px;padding-top:12px;border-top:1px dashed var(--rule)}
+.summary .subh:first-of-type{padding-top:0;border-top:none}
+.summary ol{font-size:12.5px;color:var(--ink2);line-height:1.85;margin:0;padding-left:19px}
+.summary ol li + li{margin-top:6px}
+.summary ol.actions li b{color:var(--ink)}
+.tag{display:inline-block;font-family:"Consolas","D2Coding",monospace;font-size:9.5px;font-weight:700;letter-spacing:.03em;padding:1px 6px;border-radius:2px;margin-right:6px;vertical-align:1px}
+.tag.urgent{background:color-mix(in srgb, #d03b3b 16%, transparent);color:#d03b3b}
+.tag.high{background:color-mix(in srgb, var(--accent) 16%, transparent);color:var(--accent)}
+.tag.normal{background:color-mix(in srgb, var(--muted) 20%, transparent);color:var(--ink2)}
+@media(max-width:680px){ .row2{grid-template-columns:1fr} .kgrid5{grid-template-columns:repeat(2,1fr)} }
+</style></head><body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <div class="brand">STATISTICAL PROCESS CONTROL · QUALITY REPORT · 실시간 연동</div>
+      <div class="h1">불량률 관리도 보고서</div>
+    </div>
+    <div class="meta">생성 시각 ${esc(genAt)}<br>조회 범위 ${esc(v.scopeLabel)} · 기준일 ${esc(s.refDate)}</div>
+  </div>
+  <div class="rtabs">${tabs}</div>
+  ${panels}
+  ${summarySection}
+  <div class="foot">p-관리도: CL=p̄(기간 평균 불량률), UCL/LCL=p̄±3√(p̄(1-p̄)/n) — 일별 표본크기(n)에 따라 관리한계가 변동하는 표준 불균등부분군 p-chart. 관리기준: 불량률 ${REPORT_PROBLEM_THRESHOLD}%. 다운로드 시점의 대시보드 필터·실시간 데이터를 기준으로 생성되었습니다.</div>
+</div>
+<` + `script>
+function rpSwitch(key){
+  document.querySelectorAll('.period-panel').forEach(function(p){p.classList.toggle('active', p.id==='rp-'+key)});
+  document.querySelectorAll('.rtab').forEach(function(t){t.classList.toggle('active', t.dataset.target==='rp-'+key)});
+}
+rpSwitch('daily');
+<` + `/script>
+</body></html>`;
+}
+
+/* ───────────────────────── 결정론적 순수 난수 (this._s/this._liveS와 무관 · 모니터링 센서 트렌드 전용) ───────────────────────── */
+function hashSeed(str){
+  let hs = 2166136261;
+  for (let i = 0; i < str.length; i++) { hs ^= str.charCodeAt(i); hs = Math.imul(hs, 16777619); }
+  return hs >>> 0;
+}
+function detGauss(seed){
+  let st = seed >>> 0;
+  const step = () => { st = (st * 1664525 + 1013904223) >>> 0; return st / 4294967296; };
+  let u = 0, v = 0; while (u === 0) u = step(); while (v === 0) v = step();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+/* ───────────────────────── Dashboard ───────────────────────── */
+class Dashboard {
+  constructor(rootEl){
+    this.root = rootEl;
+    this._s = 0;
+    this.all = this.build();
+    this._liveS = (this._s ^ 0x9e3779b9) >>> 0;
+    this.dates = Array.from(new Set(this.all.map(r => r.dateStr))).sort();
+    const persisted = loadPersisted();
+    this.state = {
+      tab: 0, sidebarCollapsed:false,
+      filterOpen:false, bellOpen:false,
+      codes: new Set(['A_31','T_31','O_31']), lines: new Set(LINES),
+      period: '최근 30일', refDate: this.dates[this.dates.length - 1],
+      statusSet: new Set([0,1,2]), threshold: DEFAULT_THRESHOLD,
+      draft: null,
+      model: 'A_31', pid: null,
+      toasts: [],
+      playing: true, speed: 1,
+      bellUnread: false,
+      sensorLive: true, sensorQuery: '',
+      trendUnit: 'hour', trendIsolatedLine: null, lineDetailLine: null, callConfirmOpen: false,
+      logQuery: '', logSortKey: 'ts', logSortDir: 'desc', logOnlyAnom: false,
+      grokApiKey: '', grokModel: 'grok-3-mini', grokNarrative: null, grokLoading: false, grokError: null, grokPanelOpen: false,
+      n8nReportWebhook: 'https://teamsparta-qaqc-5-admin.app.n8n.cloud/webhook/a4f27e6d-9c31-4b8a-8e02-5f61d3c9b47a',
+      n8nNarrative: null, n8nReportLoading: false, n8nReportError: null,
+      ...(persisted || {})
+    };
+    if (persisted && persisted.theme) document.documentElement.setAttribute('data-theme', persisted.theme);
+    this._echarts = {};
+    this._bindEvents();
+    /* A_31 전용 · T_31·O_31 전용 두 개의 독립된 실시간 패널 검사 스캔 위젯 — persisted state로 tab이
+       바로 1(모니터링)로 복원될 수 있으므로, 그 tab을 그리는 첫 render() 이전에 반드시 준비돼 있어야 함 */
+    this._tvUnits = {
+      A_31: { el: this._buildTvUnit(), idx: 0, timer: null },
+      T_31: { el: this._buildTvUnit(), idx: 0, timer: null }
+    };
+    this.render();
+    this._liveIntervalBase = 4500;
+    this._restartLiveInterval();
+    this._startTvScan('A_31', r => r.code === 'A_31');
+    this._startTvScan('T_31', r => r.code === 'T_31' || r.code === 'O_31');
+  }
+
+  /* ── 실시간 패널 검사 스캔 애니메이션 (렌더 사이클과 독립적으로 동작) ── */
+  _buildTvUnit(){
+    const el = document.createElement('div');
+    el.className = 'tv-unit';
+    el.innerHTML = `
+      <div class="tv-flyer-zone">
+        <div class="tv-flyer">
+          <div class="tv-frame">
+            <div class="tv-screen">
+              <div class="tv-scanline"></div>
+              <div class="tv-glyph" data-tv="glyph"></div>
+            </div>
+          </div>
+          <div class="tv-stand"></div>
+          <div class="tv-readout" data-tv="readout"></div>
+        </div>
+      </div>
+      <div class="tv-pad-fixed">
+        <div class="tv-caption" data-tv="caption"></div>
+        <div class="tv-pad">
+          <div class="tv-joystick-base"><div class="tv-joystick-stick"></div></div>
+          <div class="tv-btn-group">
+            <div class="tv-btn-row">
+              <div class="tv-btn tv-btn-0" data-tv="btn0">0</div>
+              <div class="tv-btn tv-btn-1" data-tv="btn1">1</div>
+              <div class="tv-btn tv-btn-2" data-tv="btn2">2</div>
+            </div>
+            <div class="tv-btn-label-row"><span>0 불량</span><span>1 적합</span><span>2 불량</span></div>
+          </div>
+        </div>
+      </div>
+    `;
+    return el;
+  }
+
+  _tvExitClassFor(ac){ return ac === 0 ? 'exit-up' : (ac === 2 ? 'exit-down' : 'exit-side'); }
+  _tvDirClassFor(ac){ return ac === 0 ? 'dir-up' : (ac === 2 ? 'dir-down' : 'dir-side'); }
+
+  _startTvScan(key, filterFn){
+    const unit = this._tvUnits[key];
+    const el = unit.el;
+    const flyer = el.querySelector('.tv-flyer');
+    const glyph = el.querySelector('[data-tv="glyph"]');
+    const readout = el.querySelector('[data-tv="readout"]');
+    const caption = el.querySelector('[data-tv="caption"]');
+    const btns = [el.querySelector('[data-tv="btn0"]'), el.querySelector('[data-tv="btn1"]'), el.querySelector('[data-tv="btn2"]')];
+    const step = () => {
+      const rows = (this._lastRows || []).filter(filterFn);
+      if (!rows.length) { unit.timer = setTimeout(step, 1200); return; }
+      unit.idx = (unit.idx + 1) % rows.length;
+      const r = rows[unit.idx];
+
+      el.className = 'tv-unit state-enter state-scanning';
+      glyph.textContent = r.line;
+      readout.textContent = r.pid;
+      caption.className = 'tv-caption';
+      caption.textContent = '이동중';
+      btns.forEach(b => b.classList.remove('lit'));
+
+      unit.timer = setTimeout(() => { caption.textContent = '스캔중'; }, 550);
+      unit.timer = setTimeout(() => {
+        el.classList.remove('state-scanning');
+        el.classList.add(r.ac === 1 ? 'state-pass' : 'state-fail');
+        el.classList.add(this._tvDirClassFor(r.ac));
+        btns[r.ac].classList.add('lit');
+        /* CLASS와 적합/불량을 한 줄에 같이 띄우고, 다음 제품의 모니터 이미지가 들어오는
+           순간(다음 step()의 '이동중' 갱신)까지 그대로 유지한다 — 퇴장 애니메이션 동안에도 계속 표시 */
+        caption.className = 'tv-caption ' + (r.ac === 1 ? 'is-pass' : 'is-fail');
+        caption.textContent = 'CLASS ' + r.ac + ' · ' + (r.ac === 1 ? '적합' : '불량');
+      }, 2000);
+      unit.timer = setTimeout(() => {
+        el.classList.remove('state-enter');
+        el.classList.add(this._tvExitClassFor(r.ac));
+      }, 3300);
+    };
+    /* 퇴장 애니메이션이 끝나자마자(animationend) 바로 다음 제품을 리셋하면, 화면이 완전히
+       빈 상태를 거치지 않고 바로 이어붙는 것처럼 보여 "깜빡 꺼졌다 다시 켜지는" 인상을 준다.
+       그렇다고 너무 오래 비워두면(과거 3초) 입장·스캔·합격판정(총 3초대) 흐름에 비해 빈 화면이
+       상대적으로 길게 느껴져 어색하므로, 짧게 1초만 비웠다가 다음 제품을 등장시킨다. */
+    /* 퇴장(exit) 애니메이션은 el이 아니라 자식 .tv-flyer에 걸려있으므로, 여기서 target을
+       el과 비교하면 절대 매치되지 않아 첫 제품이 지나간 뒤 다음 제품이 영원히 안 나오는
+       버그가 있었다. flyer 자신에 리스너를 걸고 target도 flyer로 비교하도록 수정. */
+    flyer.addEventListener('animationend', (e) => {
+      if (e.target !== flyer || !/^tv-exit-/.test(e.animationName)) return;
+      unit.timer = setTimeout(step, 1000);
+    });
+    step();
+  }
+
+  setState(patch){
+    const next = typeof patch === 'function' ? patch(this.state) : patch;
+    Object.assign(this.state, next);
+    this._persist();
+    this.render();
+  }
+
+  _persist(){
+    const s = this.state;
+    savePersisted({
+      theme: document.documentElement.getAttribute('data-theme') || 'light',
+      tab: s.tab, sidebarCollapsed: s.sidebarCollapsed,
+      codes: s.codes, lines: s.lines, period: s.period, refDate: s.refDate,
+      statusSet: s.statusSet, threshold: s.threshold,
+      grokApiKey: s.grokApiKey, grokModel: s.grokModel, n8nReportWebhook: s.n8nReportWebhook
+    });
+  }
+
+  toast(msg){
+    const id = Date.now()+Math.random();
+    this.state.toasts.push({ id, msg });
+    this.render();
+    setTimeout(()=>{ this.state.toasts = this.state.toasts.filter(t=>t.id!==id); this.render(); }, 3200);
+  }
+
+  cloneFilters(){
+    const s = this.state;
+    return { codes:new Set(s.codes), lines:new Set(s.lines), period:s.period, refDate:s.refDate, statusSet:new Set(s.statusSet), threshold:s.threshold };
+  }
+  openFilter(){ this.setState({ draft:this.cloneFilters(), filterOpen:true }); }
+  closeFilterCancel(){ this.setState({ filterOpen:false, draft:null }); }
+  applyFilter(){
+    const d = this.state.draft;
+    this.setState({ codes:d.codes, lines:d.lines, period:d.period, refDate:d.refDate, statusSet:d.statusSet, threshold:d.threshold, filterOpen:false, draft:null });
+  }
+  resetFilters(){
+    this.setState({ codes:new Set(['A_31','T_31','O_31']), lines:new Set(LINES), period:'최근 30일', refDate:this.dates[this.dates.length-1], statusSet:new Set([0,1,2]), threshold:DEFAULT_THRESHOLD, filterOpen:false, draft:null });
+  }
+  toggleTheme(){
+    const cur = document.documentElement.getAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', cur==='dark'?'light':'dark');
+    this._persist();
+    this.render();
+  }
+  navigateToSensor(model, pid){
+    this.setState({ tab:2, model, pid, bellOpen:false, sensorLive:false, sensorQuery:'' });
+  }
+
+  /* ── 재생 배속 · 일시정지 (실시간 데이터 유입 틱의 속도만 조절, TV 스캔 위젯 자체 속도는 별개) ── */
+  _restartLiveInterval(){
+    clearInterval(this._iv);
+    if (this.state.playing) this._iv = setInterval(() => this._liveTick(), this._liveIntervalBase / this.state.speed);
+  }
+  togglePlay(){
+    this.state.playing = !this.state.playing;
+    this._restartLiveInterval();
+    this.render();
+  }
+  setSpeed(speed){
+    this.state.speed = speed;
+    this._restartLiveInterval();
+    this.render();
+  }
+
+  /* ── Grok AI 연동 (리포트 문구 생성 전용 · 실제 이메일 발송 기능은 없음) ── */
+  async generateGrokNarrative(){
+    const s = this.state;
+    if (!s.grokApiKey.trim()) { this.setState({ grokError: 'xAI API 키를 입력해 주세요.' }); return; }
+    const ctx = this._narrativeCtx;
+    if (!ctx || !ctx.summary) { this.setState({ grokError: '표시할 데이터가 없습니다.' }); return; }
+    this.setState({ grokLoading: true, grokError: null });
+    const sum = ctx.summary;
+    const prompt = '당신은 디스플레이 패널 공정 품질관리 전문가입니다. 아래 데이터를 바탕으로 한국어 3문장 이내의 품질 브리핑을 작성하세요. 수치를 인용하고 관리기준(불량률 3%) 초과 여부를 언급하세요.\n' +
+      '범위: ' + ctx.scopeLabel + '\n총 생산량: ' + sum.total + '건\n불량(미달·초과): ' + sum.defectN + '건 (' + sum.dr.toFixed(1) + '%)\n' +
+      '이전 기간 대비 불량률 변화: ' + (sum.delta>=0?'+':'') + sum.delta.toFixed(1) + '%p\n예측기반 이상탐지: ' + sum.anomN + '건\n' +
+      '주요 원인 센서: ' + (sum.topSensors.join(', ') || '없음');
+    try {
+      const res = await fetch('https://api.x.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + s.grokApiKey.trim() },
+        body: JSON.stringify({ model: s.grokModel.trim() || 'grok-3-mini', messages: [{ role:'user', content: prompt }], temperature: 0.4 })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      if (!text) throw new Error('응답에서 텍스트를 찾을 수 없습니다');
+      this.setState({ grokNarrative: text.trim(), grokLoading: false });
+    } catch (err) {
+      this.setState({ grokError: 'Grok 호출 실패: ' + err.message + ' (API 키 또는 브라우저 CORS 제한을 확인하세요)', grokLoading: false });
+    }
+  }
+
+  /* ── n8n 자동작성 (서버사이드 Groq 호출 — 브라우저에 API 키가 노출되지 않는다).
+     n8n 워크플로우: Webhook(responseMode=lastNode) → HTTP Request(Groq, 기존 알람 워크플로우와 동일
+     'Header Auth account 2' 자격증명 재사용) → 응답이 곧 Groq의 원본 completion JSON이 되어
+     돌아오므로 파싱 방식은 기존 Grok(xAI) 직접호출과 동일하다. */
+  async generateN8nNarrative(){
+    const s = this.state;
+    if (!s.n8nReportWebhook.trim()) { this.setState({ n8nReportError: 'n8n 웹훅 URL을 입력해 주세요.' }); return; }
+    const ctx = this._narrativeCtx;
+    if (!ctx || !ctx.summary) { this.setState({ n8nReportError: '표시할 데이터가 없습니다.' }); return; }
+    this.setState({ n8nReportLoading: true, n8nReportError: null });
+    const sum = ctx.summary;
+    const payload = {
+      scopeLabel: ctx.scopeLabel, total: sum.total, defectN: sum.defectN,
+      dr: sum.dr.toFixed(1), delta: (sum.delta >= 0 ? '+' : '') + sum.delta.toFixed(1),
+      anomN: sum.anomN, topSensors: sum.topSensors.join(', ') || '없음'
+    };
+    try {
+      const res = await fetch(s.n8nReportWebhook.trim(), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      if (!text) throw new Error('응답에서 텍스트를 찾을 수 없습니다');
+      this.setState({ n8nNarrative: text.trim(), n8nReportLoading: false });
+    } catch (err) {
+      this.setState({ n8nReportError: 'n8n 호출 실패: ' + err.message, n8nReportLoading: false });
+    }
+  }
+
+  downloadReport(v){
+    const s = this.state;
+    const periods = { daily: this._computeSpcPeriod(1, s), weekly: this._computeSpcPeriod(7, s), monthly: this._computeSpcPeriod(30, s) };
+    const html = buildReportHtml(v, s, periods);
+    /* BOM을 붙이지 않는다 — .txt였을 때는 Windows 메모장 UTF-8 인식용으로 필요했지만,
+       HTML 파일 맨 앞에 BOM이 오면 일부 브라우저/뷰어가 렌더링 대신 원본 텍스트로 보여주는
+       원인이 될 수 있다. HTML은 <meta charset="utf-8">로 인코딩을 이미 선언하므로 불필요. */
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const now = new Date();
+    const savedAt = now.getFullYear() + this.pad(now.getMonth() + 1) + this.pad(now.getDate()) + '_' + this.pad(now.getHours()) + this.pad(now.getMinutes());
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'quality_report_' + savedAt + '.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /* ── 시드 PRNG (원본 그대로) ── */
+  rnd(){ this._s = (this._s * 1664525 + 1013904223) >>> 0; return this._s / 4294967296; }
+  gauss(){ let u = 0, v = 0; while (u === 0) u = this.rnd(); while (v === 0) v = this.rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  /* 실시간 유입 데이터 전용 난수열 — renderVals()가 센서 진단 표시용으로 this._s를 수시로 재시드하므로,
+     같은 상태를 공유하면 실시간 피드가 특정 값으로 고착될 수 있어 별도 상태(this._liveS)로 분리 */
+  liveRnd(){ this._liveS = (this._liveS * 1664525 + 1013904223) >>> 0; return this._liveS / 4294967296; }
+  liveGauss(){ let u = 0, v = 0; while (u === 0) u = this.liveRnd(); while (v === 0) v = this.liveRnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  cls(q, threshold){ return q < threshold ? 0 : (q > HIGH ? 2 : 1); }
+  pad(n){ return n < 10 ? '0' + n : '' + n; }
+
+  csvEscape(x){ const s = String(x); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  downloadCsv(rows){
+    const head = ['TIMESTAMP','PRODUCT_CODE','LINE','EQUIPMENT','LOT','SHIFT','PRODUCT_ID','actual_quality','actual_class','pred_quality','pred_class','residual','is_anomaly','anomaly_reason','top_sensors'];
+    const body = rows.map(r => [this.tsLabel(r.ts), r.code, r.line, r.equip, r.lot, r.shift, r.pid, r.q.toFixed(6), r.ac, r.pq.toFixed(6), r.pc, r.res.toFixed(6), r.anom, r.reason,
+      r.contrib.map(c => c.feat + '[' + (SENSOR_LABEL[c.feat] || '기타') + ']' + '(' + (c.v >= 0 ? '+' : '') + c.v.toFixed(4) + ')').join(', ')].map(x => this.csvEscape(x)).join(',')).join('\n');
+    const blob = new Blob(['﻿' + [head.join(','), body].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'prediction_log_' + this.state.refDate + '.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /* ── 목업 데이터 생성 (raw: q/pq/res/contrib만 생성, ac/pc/anom은 threshold에 따라 동적 계산) ── */
+  build(){
+    this._s = 20220613;
+    const codes = ['A_31','T_31','O_31'];
+    const start = new Date(2022, 5, 13), rows = [];
+    let seq = 0;
+    for (let d = 0; d < 171; d++) {
+      const day = new Date(start.getTime() + d * 86400000);
+      const mIdx = (day.getFullYear() - 2022) * 12 + day.getMonth() - 5;
+      const perDay = 6 + Math.floor(this.rnd() * 5);
+      for (let k = 0; k < perDay; k++) {
+        let r = this.rnd(), code = 'O_31', acc = 0;
+        for (const c of codes) { acc += META[c].w; if (r <= acc) { code = c; break; } }
+        const m = META[code];
+        /* 실측 임계값 대역폭(옛 0.0133→실측 0.0098)에 비례 축소한 드리프트 — 실측 mu/sd 기준선을 과도하게 왜곡하지 않도록 조정 */
+        let mu = m.mu + mIdx * 0.000118;
+        if (code === 'T_31' && mIdx >= 4) mu += 0.00136;
+        if (code === 'A_31' && mIdx === 2) mu -= 0.00081;
+        const q = mu + this.gauss() * m.sd;
+        const pq = q + this.gauss() * m.noise * 0.55;
+        const res = pq - q;
+        const line = m.lines[Math.floor(this.rnd() * m.lines.length)];
+        const hh = 5 + Math.floor(this.rnd() * 18), mm = Math.floor(this.rnd() * 60);
+        const feats = SHAP[m.model];
+        const picks = [];
+        while (picks.length < 3) {
+          const i = Math.floor(Math.pow(this.rnd(), 1.7) * feats.length);
+          if (!picks.includes(i)) picks.push(i);
+        }
+        const contrib = picks.map(i => ({ feat: feats[i][0], v: feats[i][1] * (0.6 + this.rnd() * 2.4) * (this.rnd() < 0.5 ? -1 : 1) }));
+        contrib.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+        const shift = hh < 6 ? '야간' : (hh < 14 ? '주간' : (hh < 22 ? '오후' : '야간'));
+        const lotSlot = hh < 14 ? 'A' : (hh < 22 ? 'B' : 'C');
+        const equip = line;
+        rows.push({
+          pid: 'TRAIN_' + String(seq++).padStart(4, '0'), code, line, model: m.model,
+          ts: new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm),
+          dateStr: day.getFullYear() + '-' + this.pad(day.getMonth() + 1) + '-' + this.pad(day.getDate()),
+          month: day.getFullYear() + '-' + this.pad(day.getMonth() + 1),
+          lot: 'LOT-' + day.getFullYear() + this.pad(day.getMonth()+1) + this.pad(day.getDate()) + '-' + lotSlot,
+          equip, shift,
+          q, pq, res, noiseRef: m.noise * 0.55, contrib
+        });
+      }
+    }
+    rows.sort((a, b) => a.ts - b.ts);
+    return rows;
+  }
+
+  /* 원시 row + 현재 임계값 → 실측등급/예측등급/이상여부 파생 */
+  deriveRow(r, threshold){
+    const ac = this.cls(r.q, threshold), pc = this.cls(r.pq, threshold);
+    const reasons = [];
+    if (pc !== 1) reasons.push('예측등급 이상(' + pc + ')');
+    if (Math.abs(r.res) > SIGMA * r.noiseRef) reasons.push('예측오차 이상치');
+    return { ...r, ac, pc, anom: reasons.length > 0, reason: reasons.join('; ') };
+  }
+
+  /* 보고서 다운로드용 — SPC 관리도 보고서(당일/주간/월간)와 동일한 정의: 기준일(refDate)에서 끝나는
+     1/7/30일 창. 상태 필터(statusSet)는 무시(불량률 통계가 왜곡되지 않도록 전체 클래스 포함),
+     코드·라인 필터와 임계값은 현재 대시보드 설정을 그대로 따른다 — 실시간 연동. */
+  _computeSpcPeriod(days, s){
+    const periodStr = days === 1 ? '오늘' : (days === 7 ? '최근 7일' : '최근 30일');
+    const raw = this.windowRows(s.codes, s.lines, s.refDate, periodStr).map(r => this.deriveRow(r, s.threshold));
+    const byDate = {};
+    raw.forEach(r => { (byDate[r.dateStr] = byDate[r.dateStr] || []).push(r); });
+    const dates = Object.keys(byDate).sort();
+    const totals = dates.map(d => byDate[d].length);
+    const defects = dates.map(d => byDate[d].filter(r => r.ac !== 1).length);
+    const total = raw.length;
+    const defect = raw.filter(r => r.ac !== 1).length;
+    const rate = total ? defect / total : null;
+
+    /* SPC 보고서(report_6_spc.html)와 동일하게 물리 라인(T010305 등)이 아니라 제품군(PRODUCT_CODE: A_31/T_31/O_31)
+       기준으로 묶는다 — Python 보고서의 line_rate가 실제로는 PRODUCT_CODE 그룹이었던 것과 동일한 단위. */
+    const codeRate = {};
+    ['A_31', 'T_31', 'O_31'].forEach(code => {
+      const g = raw.filter(r => r.code === code);
+      if (g.length) codeRate[code] = { n: g.length, rate: g.filter(r => r.ac !== 1).length / g.length };
+    });
+
+    const end = new Date(s.refDate + 'T00:00:00');
+    const prevEnd = new Date(end.getTime() - days * 86400000);
+    const prevEndStr = prevEnd.getFullYear() + '-' + this.pad(prevEnd.getMonth() + 1) + '-' + this.pad(prevEnd.getDate());
+    const prevRaw = this.windowRows(s.codes, s.lines, prevEndStr, periodStr).map(r => this.deriveRow(r, s.threshold));
+    const rateDelta = (prevRaw.length && total) ? rate - (prevRaw.filter(r => r.ac !== 1).length / prevRaw.length) : null;
+
+    const dateLabel = dates.length ? (dates[0] === dates[dates.length - 1] ? dates[0] : dates[0] + ' ~ ' + dates[dates.length - 1]) : s.refDate;
+
+    return {
+      dates, totals, defects, total, defect, rate, lineRate: codeRate, rateDelta, dateLabel,
+      lineSensorTop: Object.fromEntries(Object.keys(codeRate).map(c => [c, topSensorsFor(raw.filter(r => r.code === c && r.ac !== 1), 10)])),
+      topSensorsOverall: topSensorsFor(raw.filter(r => r.ac !== 1), 10)
+    };
+  }
+
+  tsLabel(d){ return d.getFullYear() + '-' + this.pad(d.getMonth() + 1) + '-' + this.pad(d.getDate()) + ' ' + this.pad(d.getHours()) + ':' + this.pad(d.getMinutes()); }
+  rate(rows){ return rows.length ? rows.filter(r => r.ac !== 1).length / rows.length * 100 : 0; }
+
+  /* 코드+라인+기간 필터 (임계값 적용 전 원시 행 반환) */
+  windowRows(codes, lines, refDate, period){
+    const byCode = this.all.filter(r => codes.has(r.code) && lines.has(r.line));
+    if (period === '전체') return byCode;
+    const days = period === '오늘' ? 1 : (period === '최근 7일' ? 7 : 30);
+    const end = new Date(refDate + 'T23:59:59');
+    const st = new Date(end.getTime() - (days - 1) * 86400000);
+    st.setHours(0, 0, 0, 0);
+    return byCode.filter(r => r.ts >= st && r.ts <= end);
+  }
+
+  sensorProfile(feat, idx){
+    const base = 22 + idx * 17.3 + (feat.length * 3.1);
+    return { p5: base * 0.94, p50: base, p95: base * 1.06 };
+  }
+
+  livePool(){
+    const s = this.state;
+    return this.all.filter(r => s.codes.has(r.code) && s.lines.has(r.line))
+      .map(r => this.deriveRow(r, s.threshold)).filter(r => r.anom).slice(-40);
+  }
+
+  /* 페이지 전체 재렌더링과 별도로도 호출 가능하도록 분리 (실시간 틱에서 사용) — 벨 드롭다운용 이상탐지 이력 */
+  _computeLiveAlerts(){
+    const pool = this.livePool();
+    const bellCount = pool.length;
+    const bellAlerts = pool.slice(-12).reverse().map(r => ({
+      pid:r.pid, line:r.line, code:r.code, q:r.q.toFixed(5), ac:r.ac, clsLabel:CLSNAME[r.ac], ts:this.tsLabel(r.ts),
+      hid: h(()=> this.navigateToSensor(r.model, r.pid))
+    }));
+    return { bellCount, bellAlerts };
+  }
+
+  /* 담당자 호출 — X_1486(칠러 온도, A_31 SHAP 1위) 고정 페이로드로 n8n Webhook1을 실제 호출해
+     담당자 4명(chaewon.yun0424@gmail.com, dlrmswn25@naver.com, soyeon8199@naver.com,
+     97jsy2130@gmail.com)에게 알람 메일을 보낸다. n8n 쪽 Gmail 수신자 누락·webhook 응답모드 설정을
+     2026-08-05에 수정·검증 완료(Gmail API가 실제 message id를 반환하는 것까지 확인). */
+  async callSupervisor(){
+    const url = 'https://teamsparta-qaqc-5-admin.app.n8n.cloud/webhook/058d738d-013b-470f-805e-4249379b3cd4';
+    const payload = { 그룹:'A_31', 센서코드:'X_1486', SHAP순위:1, 자동판정긴급도:'긴급', 매칭카테고리:'' };
+    this.toast('📞 담당자 4명에게 알람 메일을 발송하는 중...');
+    try {
+      const res = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(payload) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      this.toast('📞 담당자 4명에게 알람 메일을 발송했습니다. 조치이력 시트와 메일함을 확인하세요.');
+    } catch (err) {
+      this.toast('담당자 호출 실패: ' + err.message);
+    }
+  }
+
+  /* 실제로 새 검사 데이터 한 건을 생성해 this.all 끝에 추가 — "실시간으로 데이터가 들어오는" 것을
+     흉내낸다. 타임스탬프는 실제 벽시계가 아니라 데이터셋의 마지막 시각 이후로 몇 분씩 흘려보내서
+     기준일(refDate)·조회기간 필터 안에 자연스럽게 들어오도록 한다. */
+  _generateLiveRow(){
+    const codes = ['A_31','T_31','O_31'];
+    let r = this.liveRnd(), code = 'O_31', acc = 0;
+    for (const c of codes) { acc += META[c].w; if (r <= acc) { code = c; break; } }
+    const m = META[code];
+    const q = m.mu + this.liveGauss() * m.sd;
+    const pq = q + this.liveGauss() * m.noise * 0.55;
+    const res = pq - q;
+    const line = m.lines[Math.floor(this.liveRnd() * m.lines.length)];
+    if (!this._liveClock) this._liveClock = new Date(this.all[this.all.length - 1].ts.getTime());
+    this._liveClock = new Date(this._liveClock.getTime() + (2 + Math.floor(this.liveRnd() * 6)) * 60000);
+    const day = this._liveClock;
+    const feats = SHAP[m.model];
+    const picks = [];
+    while (picks.length < 3) { const i = Math.floor(Math.pow(this.liveRnd(), 1.6) * feats.length); if (!picks.includes(i)) picks.push(i); }
+    const contrib = picks.map(i => ({ feat: feats[i][0], v: feats[i][1] * (0.6 + this.liveRnd() * 2.4) * (this.liveRnd() < 0.5 ? -1 : 1) })).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v));
+    const hh = day.getHours();
+    const shift = hh < 6 ? '야간' : (hh < 14 ? '주간' : (hh < 22 ? '오후' : '야간'));
+    const lotSlot = hh < 14 ? 'A' : (hh < 22 ? 'B' : 'C');
+    this._liveSeq = (this._liveSeq || 0) + 1;
+    const row = {
+      pid: 'LIVE_' + String(this._liveSeq).padStart(4,'0'), code, line, model: m.model,
+      ts: day, dateStr: day.getFullYear() + '-' + this.pad(day.getMonth() + 1) + '-' + this.pad(day.getDate()), month: day.getFullYear() + '-' + this.pad(day.getMonth() + 1),
+      lot: 'LOT-' + day.getFullYear() + this.pad(day.getMonth()+1) + this.pad(day.getDate()) + '-' + lotSlot,
+      equip: line, shift, q, pq, res, noiseRef: m.noise * 0.55, contrib
+    };
+    this.all.push(row);
+    if (!this.dates.includes(row.dateStr)) { this.dates.push(row.dateStr); this.dates.sort(); }
+    return row;
+  }
+
+  _updateKpiDom(v){
+    v.kpis.forEach((k, i) => {
+      const valEl = document.getElementById('kpiValue' + i);
+      const delEl = document.getElementById('kpiDelta' + i);
+      const subEl = document.getElementById('kpiSub' + i);
+      if (valEl) { valEl.textContent = k.value; valEl.style.color = k.tone; }
+      if (delEl) { delEl.textContent = k.delta; delEl.style.color = k.deltaTone; }
+      if (subEl) subEl.textContent = k.sub;
+    });
+    const specs = [
+      ['spark-total', v.sparklines.volume, '--series-1'], ['spark-defect', v.sparklines.defect, '--status-critical'],
+      ['spark-anom', v.sparklines.anom, '--status-serious'], ['spark-pqi', v.sparklines.avgq, '--series-1']
+    ];
+    const cs = getComputedStyle(document.documentElement);
+    specs.forEach(([id, data, colorVar]) => {
+      const inst = this._echarts[id];
+      if (!inst) return;
+      inst.setOption({ series:[{ data, lineStyle:{ color:cs.getPropertyValue(colorVar).trim() }, areaStyle:{ color:cs.getPropertyValue(colorVar).trim() } }] });
+    });
+  }
+
+  /* 센서분석 탭 — 개별 제품 진단 + 조치 가이드를 실시간 팔로우 중일 때 전체 재렌더 없이 갱신 */
+  _updateSensorDom(v){
+    const labelEl = document.getElementById('sensorPidLabel');
+    if (labelEl) labelEl.textContent = v.selPid || '—';
+    const metaEl = document.getElementById('sensorMetaBox');
+    if (metaEl) metaEl.innerHTML = sensorMetaHTML(v.selMeta);
+    const rowsEl = document.getElementById('sensorRowsBox');
+    if (rowsEl) rowsEl.innerHTML = sensorRowsHTML(v.sensorRows);
+    const actEl = document.getElementById('actionsBox');
+    if (actEl) actEl.innerHTML = actionsHTML(v.actions, v.noActions);
+  }
+
+  /* 사이드바 — 이상 탐지 알람(예측 로그와 다크 모드 사이)을 탭과 무관하게 매 틱마다 실시간 갱신 */
+  _updateSidebarAlarmDom(v){
+    const listEl = document.getElementById('sidebarAlarmList');
+    if (listEl) listEl.innerHTML = sidebarAlarmHTML(v.alerts, v.noAlerts);
+    const countEl = document.getElementById('sidebarAlarmCount');
+    if (countEl) countEl.textContent = v.anomalyCount + '건';
+  }
+
+  /* 예측 로그 탭 — 실시간 틱마다 표 내용 갱신 */
+  _updatePredLogDom(v){
+    const body = document.getElementById('predLogBody');
+    if (body) body.innerHTML = predLogRowsHTML(v.logRows);
+    const meta = document.getElementById('predLogMeta');
+    if (meta) meta.textContent = '최신순 · 상위 ' + v.logShown + '건 표시 (총 ' + v.logTotal + '건) · 행 클릭 → 센서분석 · 실시간';
+  }
+
+  /* 품질 현황 탭 — 라인별 통계 요약 + 이력 기반 품질 추이를 실시간 틱마다 갱신 */
+  _updateLineSummaryDom(v){
+    const el = document.getElementById('lineSummaryBox');
+    if (el) el.innerHTML = lineSummaryHTML(v.lineSummary);
+    if (this._echarts.trendHistChartEl) this._echarts.trendHistChartEl.setOption(lineTrendOption(v.trendChart, getComputedStyle(document.documentElement)));
+  }
+
+  /* 모니터링 탭 — A_31 / T_31·O_31 전용 센서별 라인 그래프(센서 1개당 그래프 1개) 마운트·실시간 갱신
+     (TV 스캔 위젯은 독립 동작이라 건드리지 않음) */
+  _mountMonitorCharts(v){
+    const cs = getComputedStyle(document.documentElement);
+    v.monitorA31.panels.forEach((p, i) => this._mountChart('sensorPanelA31_' + i, sensorPanelOption(p, cs)));
+    v.monitorT31.panels.forEach((p, i) => this._mountChart('sensorPanelT31_' + i, sensorPanelOption(p, cs)));
+  }
+  _updateMonitorDom(v){
+    const cs = getComputedStyle(document.documentElement);
+    v.monitorA31.panels.forEach((p, i) => { if (this._echarts['sensorPanelA31_' + i]) this._echarts['sensorPanelA31_' + i].setOption(sensorPanelOption(p, cs)); });
+    v.monitorT31.panels.forEach((p, i) => { if (this._echarts['sensorPanelT31_' + i]) this._echarts['sensorPanelT31_' + i].setOption(sensorPanelOption(p, cs)); });
+  }
+
+  /* 라인 상세 모달이 열려 있으면 탭과 무관하게 매 틱마다 내용을 실시간 갱신 */
+  _updateLineDetailDom(v){
+    if (!this.state.lineDetailLine) return;
+    const box = document.querySelector('#lineDetailBack .modal-box');
+    if (box && v.lineDetail) box.innerHTML = lineDetailModalBodyHTML(v.lineDetail);
+  }
+
+  /* setInterval에서 호출 — 페이지 전체를 다시 그리지 않고 새 데이터 생성 + 현재 탭에 필요한 부분만
+     직접 갱신. TV 스캔 위젯이 들어있는 DOM은 이 틱에서 전혀 건드리지 않아 애니메이션이 끊기지 않는다. */
+  _liveTick(){
+    const newRow = this._generateLiveRow();
+    if (this.deriveRow(newRow, this.state.threshold).anom) this.state.bellUnread = true;
+    const v = this.renderVals();
+    const bellWrapEl = document.querySelector('.bell-btn-wrap');
+    if (bellWrapEl) {
+      let badge = bellWrapEl.querySelector('.bell-count');
+      if (v.bellUnread) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'bell-count'; bellWrapEl.appendChild(badge); }
+        badge.textContent = '!';
+      } else if (badge) { badge.remove(); }
+    }
+    if (this.state.tab === 0) {
+      this._updateKpiDom(v);
+      this._updateLineSummaryDom(v);
+    }
+    if (this.state.tab === 1) {
+      this._updateMonitorDom(v);
+    }
+    if (this.state.tab === 2) {
+      if (this.state.sensorLive) this._updateSensorDom(v);
+    }
+    if (this.state.tab === 3) {
+      this._updatePredLogDom(v);
+    }
+    this._updateLineDetailDom(v);
+    this._updateSidebarAlarmDom(v);
+  }
+
+  /* ── 뷰모델 계산 ── */
+  renderVals(){
+    const s = this.state;
+    const rawRows = this.windowRows(s.codes, s.lines, s.refDate, s.period);
+    const rows = rawRows.map(r => this.deriveRow(r, s.threshold)).filter(r => s.statusSet.has(r.ac));
+    this._lastRows = rows;
+    const dayCount = s.period === '오늘' ? 1 : (s.period === '최근 7일' ? 7 : (s.period === '최근 30일' ? 30 : 171));
+    const prevEnd = new Date(new Date(s.refDate + 'T00:00:00').getTime() - dayCount * 86400000);
+    const prevEndStr = prevEnd.getFullYear() + '-' + this.pad(prevEnd.getMonth() + 1) + '-' + this.pad(prevEnd.getDate());
+    const prevRaw = this.windowRows(s.codes, s.lines, prevEndStr, s.period === '전체' ? '최근 30일' : s.period);
+    const prev = prevRaw.map(r => this.deriveRow(r, s.threshold)).filter(r => s.statusSet.has(r.ac));
+
+    const seg = (on) => on ? 'var(--border)' : 'transparent';
+
+    const v = {
+      rangeLabel: '이력 ' + this.dates[0] + ' ~ ' + this.dates[this.dates.length - 1] + ' · 표시 ' + rows.length + '건'
+    };
+
+    /* ── KPI ── */
+    const dr = this.rate(rows), drPrev = this.rate(prev);
+    const defects = rows.filter(r => r.ac !== 1).length;
+    const anoms = rows.filter(r => r.anom).length;
+    const anomsPrev = prev.filter(r => r.anom).length;
+    const acc = rows.length ? rows.filter(r => r.ac === r.pc).length / rows.length * 100 : 0;
+    const dd = dr - drPrev, dp = rows.length - prev.length, danom = anoms - anomsPrev;
+    const avgQ = rows.length ? rows.reduce((a,r)=>a+r.q,0)/rows.length : 0;
+    const avgQPrev = prev.length ? prev.reduce((a,r)=>a+r.q,0)/prev.length : 0;
+    const dAvgQ = avgQ - avgQPrev;
+
+    v.kpis = [
+      { label:'총 생산량', value: rows.length.toLocaleString(), unit:'건', tone:'var(--text-primary)',
+        delta: (dp >= 0 ? '+' : '') + dp + '건', deltaTone: 'var(--text-muted)', sub:'6개 공정 라인 모니터링 중' },
+      { label:'불량률', value: dr.toFixed(1), unit:'%', tone: dr>3?'var(--status-critical)':'var(--text-primary)',
+        delta: (dd >= 0 ? '▲ ' : '▼ ') + Math.abs(dd).toFixed(1) + '%p', deltaTone: dd > 0 ? 'var(--status-critical)' : 'var(--series-1)', sub:'총 '+rows.length.toLocaleString()+'건 중 '+defects+'건 불량(미달·초과)' },
+      { label:'이상 탐지', value: anoms.toLocaleString(), unit:'건', tone: anoms?'var(--status-critical)':'var(--text-primary)',
+        delta: (danom >= 0 ? '▲ ' : '▼ ') + Math.abs(danom) + '건', deltaTone: danom > 0 ? 'var(--status-critical)' : 'var(--series-1)', sub:'임계값('+s.threshold+') 예측기반 경고 · 정확도 '+acc.toFixed(1)+'%' },
+      { label:'평균 품질수치', value: avgQ.toFixed(5), unit:'', tone:'var(--text-primary)',
+        delta: (dAvgQ >= 0 ? '▲ ' : '▼ ') + Math.abs(dAvgQ).toFixed(5), deltaTone: 'var(--text-muted)', sub:'실측 Y_Quality 평균 · 적합범위 '+s.threshold.toFixed(4)+' ~ '+HIGH.toFixed(4) }
+    ];
+
+    const dayKeys = Array.from(new Set(rows.map(r => r.dateStr))).sort();
+    v.sparklines = {
+      volume: dayKeys.map(d => rows.filter(r=>r.dateStr===d).length),
+      defect: dayKeys.map(d => { const g = rows.filter(r=>r.dateStr===d); return g.length ? this.rate(g) : 0; }),
+      anom: dayKeys.map(d => rows.filter(r=>r.dateStr===d && r.anom).length),
+      avgq: dayKeys.map(d => { const g = rows.filter(r=>r.dateStr===d); return g.length ? g.reduce((a,r)=>a+r.q,0)/g.length : 0; })
+    };
+
+    const scopeLabel = (s.codes.size===3 ? '전체 제품군' : Array.from(s.codes).join('·')) + ' (' + (s.lines.size===LINES.length?'전체 라인':s.lines.size+'개 라인') + ')';
+    v.narrative = generateNarrative(rows, prev, scopeLabel);
+    v.scopeLabel = scopeLabel;
+    this._narrativeCtx = { scopeLabel, summary: summarizeForNarrative(rows, prev) };
+    if (this._lastScopeLabel !== scopeLabel) { this._lastScopeLabel = scopeLabel; if (s.grokNarrative) s.grokNarrative = null; }
+    v.grokNarrative = s.grokNarrative; v.grokLoading = s.grokLoading; v.grokError = s.grokError; v.grokPanelOpen = s.grokPanelOpen;
+    v.grokApiKey = s.grokApiKey; v.grokModel = s.grokModel;
+    v.n8nReportWebhook = s.n8nReportWebhook; v.n8nNarrative = s.n8nNarrative;
+    v.n8nReportLoading = s.n8nReportLoading; v.n8nReportError = s.n8nReportError;
+    v.activeNarrative = s.n8nNarrative || s.grokNarrative || v.narrative;
+    v.narrativeSource = s.n8nNarrative ? 'n8n 자동작성' : (s.grokNarrative ? 'Grok AI 생성' : '자동 생성');
+
+    const alerts = rows.filter(r => r.anom).slice(-14).reverse();
+    v.anomalyCount = anoms;
+    v.noAlerts = alerts.length === 0;
+    v.alerts = alerts.map(r => ({
+      ts: this.tsLabel(r.ts), code: r.code, pid: r.pid, line: r.line, reason: r.reason, equip: r.equip, lot: r.lot,
+      chipBg: 'rgba(0,0,0,.05)', chipFg: C[r.code],
+      hid: h(() => this.navigateToSensor(r.model, r.pid)),
+      sensors: r.contrib.map(c => c.feat + '[' + (SENSOR_LABEL[c.feat] || '기타') + ']' + '(' + (c.v >= 0 ? '+' : '') + c.v.toFixed(4) + ')').join('  ')
+    }));
+
+    /* ── 벨 드롭다운 실시간 이상 목록 ── */
+    Object.assign(v, this._computeLiveAlerts());
+    v.bellUnread = s.bellUnread;
+    v.onCsvHid = h(() => this.downloadCsv(rows.slice().sort((a,b)=>a.ts-b.ts)));
+    v.callSupervisorHid = h(() => this.setState({ callConfirmOpen: true }));
+    v.callConfirmOpen = s.callConfirmOpen;
+    v.confirmCallHid = h(() => { this.state.callConfirmOpen = false; this.callSupervisor(); });
+    v.cancelCallHid = h(() => this.setState({ callConfirmOpen: false }));
+    v.callConfirmBackHid = h(e => { if (e.target.id === 'callConfirmBack') this.setState({ callConfirmOpen: false }); });
+
+    /* ── 예측 로그 (검색 · 정렬 · 이상탐지만 보기 · 실시간) ── */
+    let logSrc = s.logOnlyAnom ? rows.filter(r => r.anom) : rows.slice();
+    const logQ = s.logQuery.trim().toLowerCase();
+    if (logQ) logSrc = logSrc.filter(r => (r.pid + ' ' + r.code + ' ' + r.line + ' ' + r.reason + ' ' + r.contrib.map(c => c.feat).join(' ')).toLowerCase().includes(logQ));
+    const logDir = s.logSortDir === 'desc' ? -1 : 1;
+    logSrc.sort((a, b) => {
+      if (s.logSortKey === 'resid') return (Math.abs(a.res) - Math.abs(b.res)) * logDir;
+      if (s.logSortKey === 'pid') return (a.pid < b.pid ? -1 : 1) * logDir;
+      return (a.ts - b.ts) * logDir;
+    });
+    v.logTotal = logSrc.length;
+    v.logShown = Math.min(80, logSrc.length);
+    v.logQuery = s.logQuery;
+    v.onLogQueryHid = h(e => this.setState({ logQuery: e.target.value }));
+    v.logSortBtns = [{ k:'ts', l:'시각' }, { k:'resid', l:'|잔차|' }, { k:'pid', l:'제품 ID' }].map(o => {
+      const on = s.logSortKey === o.k;
+      return { label: o.l + (on ? (s.logSortDir === 'desc' ? ' ↓' : ' ↑') : ''),
+        bg: on ? 'var(--border)' : 'transparent', fg: on ? 'var(--text-primary)' : 'var(--text-secondary)',
+        hid: h(() => this.setState(st => ({ logSortKey: o.k, logSortDir: st.logSortKey === o.k && st.logSortDir === 'desc' ? 'asc' : 'desc' }))) };
+    });
+    v.logOnlyBd = s.logOnlyAnom ? 'var(--status-critical)' : 'var(--border)';
+    v.logOnlyBg = s.logOnlyAnom ? 'rgba(207,63,56,.12)' : 'var(--surface-2)';
+    v.logOnlyFg = s.logOnlyAnom ? 'var(--status-critical)' : 'var(--text-secondary)';
+    v.toggleLogOnlyHid = h(() => this.setState(st => ({ logOnlyAnom: !st.logOnlyAnom })));
+    v.onLogCsvHid = h(() => this.downloadCsv(logSrc));
+    v.logHeads = ['시각','제품','제품 ID','실측등급','예측등급','잔차','상태','이상사유','주요 원인센서'];
+    v.logRows = logSrc.slice(0, 80).map(r => ({
+      ts: this.tsLabel(r.ts), code: r.code, pid: r.pid,
+      act: CLSNAME[r.ac], actTone: 'var(' + CLASS_COLOR_VAR[r.ac] + ')',
+      pred: CLSNAME[r.pc], predTone: 'var(' + CLASS_COLOR_VAR[r.pc] + ')',
+      resid: (r.res >= 0 ? '+' : '') + r.res.toFixed(5),
+      status: r.anom ? '이상' : '정상', stTone: r.anom ? 'var(--status-critical)' : 'var(--text-secondary)',
+      reason: r.reason || '—', chipBg: 'rgba(0,0,0,.05)', chipFg: C[r.code],
+      rowBg: r.anom ? 'rgba(207,63,56,.045)' : 'transparent',
+      hid: h(() => this.navigateToSensor(r.model, r.pid)),
+      sensors: r.contrib.map(c => c.feat + '[' + (SENSOR_LABEL[c.feat] || '기타') + ']' + '(' + (c.v >= 0 ? '+' : '') + c.v.toFixed(4) + ')').join(', ')
+    }));
+
+    /* ── 라인별 통계 요약 (현재 필터 기준) ── */
+    v.lineSummary = LINES.filter(l => s.lines.has(l)).map(line => {
+      const g = rows.filter(r => r.line === line);
+      const n = g.length;
+      const c0 = g.filter(r=>r.ac===0).length, c1 = g.filter(r=>r.ac===1).length, c2 = g.filter(r=>r.ac===2).length;
+      const defectRate = n ? +((c0+c2)/n*100).toFixed(1) : 0;
+      const avgQuality = n ? g.reduce((a,r)=>a+r.q,0)/n : null;
+      return { line, n, defectRate, avgQuality, c0, c1, c2, hid: h(() => this.setState({ lineDetailLine: line })) };
+    });
+
+    /* ── 라인 상세 모달 (라인별 통계 요약 클릭 시 · 실시간 반영) ── */
+    if (s.lineDetailLine) {
+      const line = s.lineDetailLine;
+      const isA31 = META.A_31.lines.includes(line);
+      const modelKey = isA31 ? 'A_31' : 'T_31';
+      const top5 = SHAP[modelKey].slice(0, 5).map(([f]) => f);
+      const recs = this.all.filter(r => r.line === line).map(r => this.deriveRow(r, s.threshold));
+      const n = recs.length;
+      const defectRate = n ? recs.filter(r => r.ac !== 1).length / n * 100 : 0;
+      const avgQ = n ? recs.reduce((a, r) => a + r.q, 0) / n : 0;
+      const lowRecs = recs.filter(r => r.ac === 0), midRecs = recs.filter(r => r.ac === 1), highRecs = recs.filter(r => r.ac === 2);
+      const causeBreakdown = group => {
+        const total = group.length;
+        const tally = {}; top5.forEach(f => tally[f] = 0);
+        let noneCount = 0;
+        group.forEach(r => {
+          const hits = top5.filter(f => r.contrib.some(c => c.feat === f));
+          if (hits.length) hits.forEach(f => tally[f]++); else noneCount++;
+        });
+        const rows2 = top5.map(f => ({ feat: f, label: SENSOR_LABEL[f] || '기타 계측값', cnt: tally[f] })).filter(x => x.cnt > 0).sort((a, b) => b.cnt - a.cnt);
+        return { total, rows: rows2, noneCount };
+      };
+      v.lineDetail = {
+        line, prodLabel: isA31 ? 'A_31' : 'T_31·O_31', n, defectRate, avgQ,
+        lowN: lowRecs.length, midN: midRecs.length, highN: highRecs.length,
+        lowCause: causeBreakdown(lowRecs), highCause: causeBreakdown(highRecs),
+        closeHid: h(() => this.setState({ lineDetailLine: null })),
+        backHid: h(e => { if (e.target.id === 'lineDetailBack') this.setState({ lineDetailLine: null }); })
+      };
+    } else {
+      v.lineDetail = null;
+    }
+
+    /* ── 이력 기반 품질 추이 (dashboard_final.html의 이력 기반 품질 추이와 동일 개념: 조회기간 필터 미적용,
+       코드·라인 필터만 반영해 전체 이력 기준으로 계산. 라인을 선택(isolate)하면 그 라인만, 아니면 전체 평균) ── */
+    {
+      const hist = this.all.filter(r => s.codes.has(r.code) && s.lines.has(r.line)).map(r => this.deriveRow(r, s.threshold));
+      const bucketOf = r => {
+        if (s.trendUnit === 'day') return r.dateStr;
+        if (s.trendUnit === 'week') {
+          const d = new Date(r.ts); const dow = (d.getDay() + 6) % 7;
+          const mon = new Date(d.getTime() - dow * 86400000);
+          return mon.getFullYear() + '-' + this.pad(mon.getMonth() + 1) + '-' + this.pad(mon.getDate());
+        }
+        return r.dateStr + ' ' + this.pad(r.ts.getHours());
+      };
+      const isolated = s.trendIsolatedLine && s.lines.has(s.trendIsolatedLine) ? s.trendIsolatedLine : null;
+      const scoped = isolated ? hist.filter(r => r.line === isolated) : hist;
+      const bKeys = Array.from(new Set(scoped.map(bucketOf))).sort();
+      const data = bKeys.map(k => +this.rate(scoped.filter(r => bucketOf(r) === k)).toFixed(1));
+      v.trendChart = {
+        xLabels: bKeys.map(k => k.slice(5)),
+        data,
+        seriesName: isolated || '전체 평균',
+        colorVar: isolated ? LINE_COLOR_VAR[isolated] : '--series-1',
+        isolated,
+        clearHid: h(() => this.setState({ trendIsolatedLine: null })),
+        legendLines: LINES.filter(l => s.lines.has(l)).map(l => ({
+          line: l, active: isolated === l, colorVar: LINE_COLOR_VAR[l],
+          hid: h(() => this.setState(st => ({ trendIsolatedLine: st.trendIsolatedLine === l ? null : l })))
+        })),
+        unitBtns: [['hour','시간 단위'],['day','일 단위'],['week','주 단위']].map(([k,l]) => ({
+          key: k, label: l, active: s.trendUnit === k, hid: h(() => this.setState({ trendUnit: k }))
+        }))
+      };
+    }
+
+    /* ── 센서분석 ── */
+    v.models = [{ k:'A_31', label:'A_31 모델' }, { k:'T_31', label:'T_31 모델 (T_31·O_31)' }].map(m => ({
+      label: m.label, bg: seg(s.model === m.k), fg: s.model === m.k ? 'var(--text-primary)' : 'var(--text-secondary)',
+      hid: h(() => this.setState({ model: m.k, pid: null }))
+    }));
+    const perf = PERF[s.model];
+    v.modelMetrics = [
+      { label:'RMSE', value: perf.rmse, tone: parseFloat(perf.rmse) <= 0.003 ? 'var(--text-secondary)' : 'var(--status-serious)' },
+      { label:'R²', value: perf.r2, tone: parseFloat(perf.r2) >= 0.5 ? 'var(--text-secondary)' : 'var(--status-serious)' },
+      { label:'MAPE', value: perf.mape, tone:'var(--text-primary)' },
+      { label:'선택 피처', value: perf.n, tone:'var(--text-secondary)' }
+    ];
+    const shap = SHAP[s.model];
+
+    /* 실시간 팔로우(sensorLive)면 항상 최신 제품 · 아니면 명시적으로 pid(검색/선택/상세분석)로 고정된 제품을 this.all 전체에서 정확히 조회 */
+    const cand = this.all.filter(r => r.model === s.model).map(r=>this.deriveRow(r,s.threshold)).slice(-260).reverse();
+
+    /* ── 모니터링: A_31 / T_31·O_31 전용 상위 센서 라인 그래프 (센서 1개당 그래프 1개, 최근 30건,
+       정상범위(P5~P95) 대비 %) ── */
+    const buildSensorPanels = (modelKey) => {
+      const recent = this.all.filter(r => r.model === modelKey).slice(-30).map(r => this.deriveRow(r, s.threshold));
+      const xLabels = recent.map(r => r.pid.replace(/^(TRAIN_|LIVE_)/, ''));
+      return SHAP[modelKey].slice(0, 3).map(([feat, imp], i) => {
+        const pr = this.sensorProfile(feat, i);
+        const sd = (pr.p95 - pr.p50) / 1.645;
+        const data = recent.map(r => {
+          const hit = r.contrib.find(c => c.feat === feat);
+          const dev = hit ? (hit.v / imp) * (r.anom ? 0.95 : 0.42) : detGauss(hashSeed(r.pid + '_' + feat)) * 0.6;
+          const val = pr.p50 + dev * sd;
+          return +(((val - pr.p5) / (pr.p95 - pr.p5)) * 100).toFixed(1);
+        });
+        return { feat, label: SENSOR_LABEL[feat] || '기타 계측값', xLabels, data };
+      });
+    };
+    v.monitorA31 = { panels: buildSensorPanels('A_31') };
+    v.monitorT31 = { panels: buildSensorPanels('T_31') };
+
+    const anomFirst = [...cand.filter(r => r.anom), ...cand.filter(r => !r.anom)].slice(0, 40);
+    v.pidOptions = anomFirst.map(r => ({ id: r.pid, label: (r.anom ? '● ' : '○ ') + r.pid + ' · ' + r.code + ' · ' + this.tsLabel(r.ts) }));
+
+    let sel = null;
+    if (s.sensorLive) {
+      sel = cand[0] || null;
+    } else if (s.pid) {
+      const raw = this.all.find(r => r.pid === s.pid);
+      sel = raw ? this.deriveRow(raw, s.threshold) : (cand[0] || null);
+    } else {
+      sel = cand[0] || null;
+    }
+    v.selPid = sel ? sel.pid : null;
+    v.sensorLive = s.sensorLive;
+    v.sensorQuery = s.sensorQuery || '';
+    v.onPidHid = h(e => this.setState({ pid: e.target.value, sensorLive:false }));
+    v.onSensorSearchHid = h(e => {
+      const val = e.target.value, qn = val.trim().toLowerCase();
+      if (qn) {
+        /* 정확히 일치하는 제품 ID를 입력하면 타이핑 중에도 바로 이동, 아니면 Enter/포커스 아웃(change) 시 부분일치로 탐색 */
+        const exact = this.all.find(r => r.pid.toLowerCase() === qn);
+        if (exact) { this.setState({ sensorQuery: val, pid: exact.pid, model: exact.model, sensorLive:false }); return; }
+        if (e.type === 'change') {
+          const partial = [...this.all].reverse().find(r => r.pid.toLowerCase().includes(qn));
+          if (partial) { this.setState({ sensorQuery: val, pid: partial.pid, model: partial.model, sensorLive:false }); return; }
+        }
+      }
+      this.setState({ sensorQuery: val });
+    });
+    const pinnedPid = sel ? sel.pid : null;
+    v.toggleSensorLiveHid = h(() => this.setState(st => st.sensorLive
+      ? { sensorLive:false, pid: pinnedPid }
+      : { sensorLive:true, sensorQuery:'' }));
+
+    v.sensorScope = sel ? sel.code + ' / ' + sel.line + ' (' + sel.pid + ')' : s.model + ' 모델';
+    v.sensorNarrative = sel ? generateNarrative([sel], [sel], sel.pid + ' (' + sel.line + ')') : 'AI 진단 대상 제품이 없습니다.';
+    if (sel) {
+      v.selMeta = [
+        { label:'제품', value: sel.code + ' / ' + sel.line, tone:'var(--text-primary)' },
+        { label:'실측 Y_Quality', value: sel.q.toFixed(5) + ' (' + CLSNAME[sel.ac] + ')', tone: 'var(' + CLASS_COLOR_VAR[sel.ac] + ')' },
+        { label:'예측 Y_Quality', value: sel.pq.toFixed(5) + ' (' + CLSNAME[sel.pc] + ')', tone: 'var(' + CLASS_COLOR_VAR[sel.pc] + ')' },
+        { label:'상태', value: sel.anom ? '이상 · ' + sel.reason : '정상', tone: sel.anom ? 'var(--status-critical)' : 'var(--text-secondary)' },
+        { label:'설비', value: sel.equip, tone:'var(--text-primary)' },
+        { label:'로트', value: sel.lot, tone:'var(--text-primary)' },
+        { label:'교대조', value: sel.shift, tone:'var(--text-primary)' }
+      ];
+      this._s = 7919 + sel.pid.length * 31 + parseInt(sel.pid.slice(6), 10);
+      const rowsOut = [];
+      shap.slice(0, 5).forEach((pair, i) => {
+        const [feat, imp] = pair;
+        const pr = this.sensorProfile(feat, i);
+        const hit = sel.contrib.find(c => c.feat === feat);
+        let dev = this.gauss() * 0.6;
+        if (hit) dev = (hit.v / imp) * (sel.anom ? 0.95 : 0.42);
+        const sd = (pr.p95 - pr.p50) / 1.645;
+        const val = pr.p50 + dev * sd;
+        const out = val < pr.p5 || val > pr.p95;
+        const axLo = Math.min(pr.p5, val) - (pr.p95 - pr.p5) * 0.35;
+        const axHi = Math.max(pr.p95, val) + (pr.p95 - pr.p5) * 0.35;
+        const pct = x => ((x - axLo) / (axHi - axLo) * 100);
+        rowsOut.push({
+          feat, val: val.toFixed(2), tone: out ? 'var(--status-critical)' : 'var(--text-secondary)',
+          tag: out ? (val > pr.p95 ? '상한 이탈' : '하한 이탈') : '정상범위',
+          band: pr.p5.toFixed(1) + ' ~ ' + pr.p95.toFixed(1),
+          bandLeft: pct(pr.p5).toFixed(1) + '%', bandW: (pct(pr.p95) - pct(pr.p5)).toFixed(1) + '%',
+          markLeft: 'calc(' + pct(val).toFixed(1) + '% - 1.5px)',
+          out, dir: val > pr.p95 ? '상한 초과' : (val < pr.p5 ? '하한 미달' : '정상'), imp
+        });
+      });
+      v.sensorRows = rowsOut;
+      const bad = rowsOut.filter(r => r.out).sort((a, b) => b.imp - a.imp);
+      v.actions = bad.map((r, i) => ({
+        rank: 'P' + (i + 1), feat: r.feat, dir: r.dir, tone: i === 0 ? 'var(--status-critical)' : 'var(--status-serious)',
+        badgeBg: i === 0 ? 'rgba(207,63,56,.14)' : 'rgba(194,90,82,.14)',
+        text: '측정값 ' + r.val + ' 이 양품 정상범위(' + r.band + ')를 벗어났습니다. 해당 공정 설비의 계측값·설정치를 확인하고 직전 배치와 비교 점검하세요.'
+      }));
+      v.noActions = bad.length === 0;
+    } else {
+      v.selMeta = []; v.sensorRows = []; v.actions = []; v.noActions = true;
+    }
+
+    v.downloadReportHid = h(() => this.downloadReport(v));
+    return v;
+  }
+
+  /* ───────────────────────── 렌더링 ───────────────────────── */
+  render(){
+    H = {}; hid = 0;
+    const v = this.renderVals();
+    const s = this.state;
+    const active = document.activeElement;
+    const focusId = active && active.id ? active.id : null;
+    const caret = (focusId && typeof active.selectionStart === 'number') ? active.selectionStart : null;
+
+    const navItems = [
+      { i:0, icon:'📊', label:'품질 현황' },
+      { i:1, icon:'🖥️', label:'모니터링' },
+      { i:2, icon:'🔬', label:'불량원인 센서분석' },
+      { i:3, icon:'📋', label:'예측 로그' }
+    ];
+    const theme = document.documentElement.getAttribute('data-theme');
+
+    this.root.innerHTML = `
+      <div class="app-shell">
+        <div class="sidebar ${s.sidebarCollapsed?'collapsed':''}">
+          <div class="sidebar-inner">
+            <div class="sidebar-title">
+              <span class="side-label">실시간 품질 관리 대시보드<br><span style="font-weight:400;color:var(--text-secondary);font-size:11px">품질 모니터링</span></span>
+              <button data-h="${h(()=>this.setState({sidebarCollapsed:!s.sidebarCollapsed}))}" class="icon-btn" style="padding:5px 8px">${s.sidebarCollapsed?'▶':'◀'}</button>
+            </div>
+            ${navItems.map(n => `<button data-h="${h(()=>this.setState({tab:n.i}))}" class="nav-item ${s.tab===n.i?'active':''}" title="${n.label}"><span class="nav-icon">${n.icon}</span><span class="nav-label">${n.label}</span></button>`).join('')}
+            <div class="sidebar-alarm">
+              <div class="sidebar-alarm-head">
+                <span>🔔 이상 탐지 알람</span>
+                <span id="sidebarAlarmCount" class="sidebar-alarm-count">${v.anomalyCount}건</span>
+              </div>
+              <div class="sidebar-alarm-list" id="sidebarAlarmList">${sidebarAlarmHTML(v.alerts, v.noAlerts)}</div>
+            </div>
+            <div class="sidebar-bottom">
+              <button data-h="${h(()=>this.toggleTheme())}" class="nav-item"><span class="nav-icon">${theme==='dark'?'☀️':'🌙'}</span><span class="nav-label">${theme==='dark'?'라이트 모드':'다크 모드'}</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="main-inner">
+            ${this._topbarHTML(v)}
+            ${s.tab===0 ? this._kpiTabHTML(v) : ''}
+            ${s.tab===1 ? this._monitorTabHTML(v) : ''}
+            ${s.tab===2 ? this._sensorTabHTML(v) : ''}
+            ${s.tab===3 ? this._predLogTabHTML(v) : ''}
+          </div>
+        </div>
+      </div>
+      <div class="toast-wrap no-print">${s.toasts.map(t=>`<div class="toast">${t.msg}</div>`).join('')}</div>
+      ${v.lineDetail ? lineDetailModalHTML(v.lineDetail) : ''}
+      ${v.callConfirmOpen ? `
+      <div class="modal-back" id="callConfirmBack" data-h="${v.callConfirmBackHid}">
+        <div class="modal-box" style="max-width:340px;text-align:center;padding:24px 22px">
+          <div style="font-size:14px;font-weight:600;margin-bottom:18px">담당자를 호출하시겠습니까?</div>
+          <div style="display:flex;gap:10px">
+            <button data-h="${v.cancelCallHid}" style="flex:1;padding:10px 0;border-radius:8px;font-size:13px;font-weight:600;background:var(--status-critical);color:#fff">취소</button>
+            <button data-h="${v.confirmCallHid}" style="flex:1;padding:10px 0;border-radius:8px;font-size:13px;font-weight:600;background:var(--status-good);color:#fff">호출</button>
+          </div>
+        </div>
+      </div>` : ''}
+    `;
+
+    if (focusId) {
+      const el = document.getElementById(focusId);
+      if (el) { el.focus(); if (caret != null && typeof el.setSelectionRange === 'function') el.setSelectionRange(caret, caret); }
+    }
+    if (s.tab === 0) {
+      requestAnimationFrame(() => {
+        this._mountSparklines(v);
+        this._mountChart('trendHistChartEl', lineTrendOption(v.trendChart, getComputedStyle(document.documentElement)));
+      });
+    }
+    if (s.tab === 1) {
+      const a1 = document.getElementById('tvStageAnchorA31');
+      if (a1 && this._tvUnits.A_31.el.parentElement !== a1) a1.appendChild(this._tvUnits.A_31.el);
+      const a2 = document.getElementById('tvStageAnchorT31');
+      if (a2 && this._tvUnits.T_31.el.parentElement !== a2) a2.appendChild(this._tvUnits.T_31.el);
+      requestAnimationFrame(() => this._mountMonitorCharts(v));
+    }
+
+    if (!this._outsideBound) {
+      this._outsideBound = true;
+      document.addEventListener('click', e => {
+        if (this.state.filterOpen && !e.target.closest('.filter-dropdown-wrap')) this.setState({ filterOpen:false, draft:null });
+        else if (this.state.bellOpen && !e.target.closest('.bell-dropdown-wrap')) this.setState({ bellOpen:false });
+      });
+    }
+  }
+
+  _topbarHTML(v){
+    const s = this.state;
+    const d = s.draft;
+    const codeOpts = ['A_31','T_31','O_31'];
+    const statusOpts = [[0,'미달(불량)'],[1,'적합'],[2,'초과(불량)']];
+    return `
+    <div class="topbar-title-row">
+      <div>
+        <div style="font-size:19px;font-weight:700;letter-spacing:-.3px">실시간 품질 관리 대시보드</div>
+        <div style="font-size:11.5px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;margin-top:3px">${v.rangeLabel}</div>
+      </div>
+    </div>
+    <div class="toolbar-row no-print">
+      <div class="dropdown-wrap filter-dropdown-wrap">
+        <button data-h="${h(()=>s.filterOpen?this.closeFilterCancel():this.openFilter())}" class="icon-btn">🔍 필터 ${s.filterOpen?'▲':'▼'}</button>
+        ${s.filterOpen ? `
+        <div class="dropdown-panel">
+          <div class="filter-grid">
+            <div>
+              <span class="filter-group-label">제품군 (다중 선택)</span>
+              <div class="chip-row">
+                ${codeOpts.map(c=>`<button data-h="${h(()=>this.setState(st=>{ const draft={...st.draft, codes:new Set(st.draft.codes)}; draft.codes.has(c)?draft.codes.delete(c):draft.codes.add(c); return {draft}; }))}" class="chip ${d.codes.has(c)?'active':''}">${c}</button>`).join('')}
+              </div>
+              <span class="filter-group-label" style="margin-top:10px">조회 기간</span>
+              <div class="chip-row">
+                ${['전체','오늘','최근 7일','최근 30일'].map(p=>`<button data-h="${h(()=>this.setState(st=>({draft:{...st.draft, period:p}})))}" class="chip ${d.period===p?'active':''}">${p}</button>`).join('')}
+              </div>
+              <span class="filter-group-label" style="margin-top:10px">기준일</span>
+              <input type="date" data-hc="${h(e=>this.setState(st=>({draft:{...st.draft, refDate:e.target.value}})))}" value="${d.refDate}" min="${this.dates[0]}" max="${this.dates[this.dates.length-1]}" class="bar-input">
+            </div>
+            <div>
+              <span class="filter-group-label">공정 라인 (다중 선택)</span>
+              <div class="check-col">
+                ${LINES.map(l => `
+                  <label class="check-row">
+                    <input type="checkbox" data-hc="${h(e=>this.setState(st=>{ const lines=new Set(st.draft.lines); e.target.checked?lines.add(l):lines.delete(l); return {draft:{...st.draft, lines}}; }))}" ${d.lines.has(l)?'checked':''}>
+                    <span style="width:8px;height:8px;border-radius:50%;background:var(${LINE_COLOR_VAR[l]});display:inline-block"></span>${l}
+                  </label>`).join('')}
+              </div>
+            </div>
+            <div>
+              <span class="filter-group-label">품질 상태 (0/1/2 독립 선택 · 중복 가능)</span>
+              <div class="chip-row" style="flex-direction:column;align-items:stretch">
+                ${statusOpts.map(([k,l])=>`<button data-h="${h(()=>this.setState(st=>{ const set=new Set(st.draft.statusSet); set.has(k)?set.delete(k):set.add(k); return {draft:{...st.draft, statusSet:set}}; }))}" class="chip status-${k} ${d.statusSet.has(k)?'active':''}" style="text-align:left;margin-bottom:2px">${d.statusSet.has(k)?'☑':'☐'} ${l}</button>`).join('')}
+              </div>
+              <span class="filter-group-label" style="margin-top:10px">임계값 (미달 기준, HIGH=${HIGH})</span>
+              <input type="number" step="0.0001" data-hc="${h(e=>this.setState(st=>({draft:{...st.draft, threshold:parseFloat(e.target.value)||DEFAULT_THRESHOLD}})))}" value="${d.threshold}" class="bar-input">
+            </div>
+          </div>
+          <div class="filter-actions">
+            <button data-h="${h(()=>this.resetFilters())}" class="btn-ghost">🔄 초기화</button>
+            <button data-h="${h(()=>this.closeFilterCancel())}" class="btn-ghost">취소</button>
+            <button data-h="${h(()=>this.applyFilter())}" class="btn-primary">적용</button>
+          </div>
+        </div>` : ''}
+      </div>
+
+      <span class="badge-live"><span class="dot-pulse"></span>수집 정상 · 6 라인</span>
+
+      <div class="playwidget">
+        <button data-h="${h(()=>this.togglePlay())}" class="icon-btn" title="${s.playing?'일시정지':'재생'}">${s.playing?'⏸':'▶'}</button>
+        <select data-hc="${h(e=>this.setSpeed(parseFloat(e.target.value)))}" class="bar-input" style="width:64px;padding:7px 6px">
+          ${[0.5,1,2,5].map(sp=>`<option value="${sp}" ${s.speed===sp?'selected':''}>${sp}×</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="toolbar-spacer"></div>
+
+      <button data-h="${v.callSupervisorHid}" class="icon-btn" style="background:var(--status-critical);color:#fff;border-color:var(--status-critical)">📞 담당자 호출</button>
+      <a href="https://docs.google.com/spreadsheets/d/199Yv2fuZWhaPngDs6l2-DRh_SN0xGv5ca9mAk1VLQg0/edit?gid=0#gid=0" target="_blank" rel="noopener" class="icon-btn" style="display:inline-flex;align-items:center;color:inherit;text-decoration:none">📋 조치이력 시트</a>
+      <a href="https://docs.google.com/spreadsheets/d/1OoEJkmdhM9XbE_QKwf41G5gDSkEFAgp-N4wi1eOzoyA/edit?gid=0#gid=0" target="_blank" rel="noopener" class="icon-btn" style="display:inline-flex;align-items:center;color:inherit;text-decoration:none">📑 매핑표 시트</a>
+
+      <div class="dropdown-wrap bell-dropdown-wrap">
+        <button data-h="${h(()=>this.setState(st=>({bellOpen:!st.bellOpen, bellUnread:false})))}" class="icon-btn bell-btn-wrap">🔔 알림${v.bellUnread?'<span class="bell-count">!</span>':''}</button>
+        ${s.bellOpen ? `
+        <div class="dropdown-panel bell-panel">
+          <div style="font-size:12px;font-weight:600;padding:4px 6px 8px;color:var(--text-secondary)">최근 이상탐지 ${v.bellAlerts.length}건</div>
+          ${v.bellAlerts.length===0 ? '<div class="alert-empty">이상탐지 이력이 없습니다.</div>' : v.bellAlerts.map(a=>`
+            <div data-h="${a.hid}" class="bell-item" style="cursor:pointer">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span style="font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:12.5px">${a.line}</span>
+                <span style="font-size:10.5px;color:var(--text-muted)">${a.code}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary)">
+                <span>Y_Quality ${a.q} <b style="color:var(${CLASS_COLOR_VAR[a.ac]})">(${a.clsLabel})</b></span>
+                <span style="font-family:'IBM Plex Mono',monospace">${a.ts}</span>
+              </div>
+            </div>`).join('')}
+        </div>` : ''}
+      </div>
+
+      <button data-h="${v.onCsvHid}" class="icon-btn">📥 CSV</button>
+      <button data-h="${h(()=>window.print())}" class="icon-btn">📥 PDF</button>
+    </div>`;
+  }
+
+  _mountSparklines(v){
+    const specs = [
+      ['spark-total', v.sparklines.volume, getComputedStyle(document.documentElement).getPropertyValue('--series-1').trim()],
+      ['spark-defect', v.sparklines.defect, getComputedStyle(document.documentElement).getPropertyValue('--status-critical').trim()],
+      ['spark-anom', v.sparklines.anom, getComputedStyle(document.documentElement).getPropertyValue('--status-serious').trim()],
+      ['spark-pqi', v.sparklines.avgq, getComputedStyle(document.documentElement).getPropertyValue('--series-1').trim()]
+    ];
+    specs.forEach(([id, data, color]) => {
+      const dom = document.getElementById(id);
+      if (!dom) return;
+      const prev = echarts.getInstanceByDom(dom);
+      if (prev) prev.dispose();
+      const inst = echarts.init(dom);
+      inst.setOption({
+        animation: false,
+        grid:{ left:0, right:0, top:4, bottom:0 },
+        xAxis:{ type:'category', show:false, data: data.map((_,i)=>i), boundaryGap:false },
+        yAxis:{ type:'value', show:false, scale:true },
+        series:[{ type:'line', data, symbol:'none', lineStyle:{ color, width:1.6 },
+          areaStyle:{ color, opacity:.12 } }],
+        tooltip:{ show:false }
+      });
+      this._echarts[id] = inst;
+    });
+  }
+
+  _kpiTabHTML(v){
+    const sparkIds = ['spark-total','spark-defect','spark-anom','spark-pqi'];
+    return `
+    <div class="kpi-grid" style="margin-top:22px">
+      ${v.kpis.map((k,i)=>`
+        <div class="card kpi-card">
+          <div class="kpi-label">${k.label}</div>
+          <div class="kpi-value-row">
+            <span class="kpi-value" id="kpiValue${i}" style="color:${k.tone}">${k.value}</span>
+            <span class="kpi-unit">${k.unit}</span>
+          </div>
+          <div class="kpi-delta" id="kpiDelta${i}" style="color:${k.deltaTone}">${k.delta}</div>
+          <div id="${sparkIds[i]}" class="kpi-spark"></div>
+          <div class="kpi-sub" id="kpiSub${i}">${k.sub}</div>
+        </div>`).join('')}
+    </div>
+    <div style="display:grid;grid-template-columns:3fr 2fr;gap:14px;align-items:start;margin-top:16px">
+      <div class="card panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">이력 기반 품질 추이</div>
+            <div class="panel-sub">라인별 불량률 추이 · 전체 이력 기준 (상단 조회기간 필터 미적용)</div>
+          </div>
+          <div style="display:flex;gap:2px;padding:3px;background:var(--surface-2);border:1px solid var(--border);border-radius:7px">
+            ${v.trendChart.unitBtns.map(b => `<button data-h="${b.hid}" style="cursor:pointer;padding:6px 14px;border-radius:5px;font-size:12px;font-weight:500;background:${b.active?'var(--series-1)':'transparent'};color:${b.active?'#fff':'var(--text-secondary)'}">${b.label}</button>`).join('')}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          ${v.trendChart.legendLines.map(l => `<button data-h="${l.hid}" style="cursor:pointer;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:20px;border:1px solid ${l.active?('var('+l.colorVar+')'):'var(--border)'};background:${l.active?('color-mix(in srgb, var('+l.colorVar+') 16%, transparent)'):'transparent'};font-size:11px;color:var(--text-secondary);font-family:'IBM Plex Mono',monospace"><span style="width:8px;height:8px;border-radius:50%;background:var(${l.colorVar})"></span>${l.line}</button>`).join('')}
+          ${v.trendChart.isolated ? `<button data-h="${v.trendChart.clearHid}" style="cursor:pointer;font-size:11px;color:var(--text-muted);text-decoration:underline">전체 평균으로</button>` : ''}
+        </div>
+        <div id="trendHistChartEl" style="width:100%;height:280px"></div>
+      </div>
+      <div class="card panel">
+        <div class="panel-head">
+          <div class="panel-title">라인별 통계 요약</div>
+          <div class="panel-sub">현재 필터 기준 · 실시간 반영</div>
+        </div>
+        <div id="lineSummaryBox" style="display:flex;flex-direction:column;gap:12px">${lineSummaryHTML(v.lineSummary)}</div>
+      </div>
+    </div>
+    <div class="card ai-panel" style="margin-top:16px">
+      <div class="ai-panel-head">
+        <span style="font-size:15px">📄</span>
+        <span style="font-weight:600;font-size:13.5px">보고서</span>
+        <span class="ai-badge">${v.narrativeSource} · ${v.scopeLabel}</span>
+        <div class="no-print" style="margin-left:auto;display:flex;gap:8px">
+          <button data-h="${h(()=>this.setState(st=>({grokPanelOpen:!st.grokPanelOpen})))}" class="icon-btn">⚙ 자동작성 설정 ${v.grokPanelOpen?'▲':'▼'}</button>
+          <button data-h="${v.downloadReportHid}" class="icon-btn">📥 보고서 다운로드</button>
+        </div>
+      </div>
+      <div style="font-size:12.5px;line-height:1.65;color:var(--text-secondary)">${v.activeNarrative}</div>
+      ${v.grokPanelOpen ? `
+      <div class="no-print" style="display:flex;flex-direction:column;gap:10px;margin-top:6px;padding-top:12px;border-top:1px solid var(--gridline)">
+        <div>
+          <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">n8n 자동작성 (서버사이드 Groq 호출 — 브라우저에 API 키 노출 없음, 실시간 연동)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input id="n8nWebhookInput" type="text" placeholder="n8n 웹훅 URL" value="${v.n8nReportWebhook}" data-hc="${h(e=>this.setState({n8nReportWebhook:e.target.value}))}" class="bar-input" style="max-width:340px">
+            <button data-h="${h(()=>this.generateN8nNarrative())}" class="icon-btn" ${v.n8nReportLoading?'disabled':''}>${v.n8nReportLoading?'생성 중…':'🔗 n8n으로 자동작성'}</button>
+          </div>
+          ${v.n8nReportError ? `<div style="font-size:11.5px;color:var(--status-critical);margin-top:6px">${v.n8nReportError}</div>` : ''}
+        </div>
+        <div style="padding-top:10px;border-top:1px dashed var(--gridline)">
+          <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">Grok(xAI) 직접 호출 (브라우저에서 바로 호출 — 키 노출 주의)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input id="grokKeyInput" type="password" placeholder="xAI Grok API 키" value="${v.grokApiKey}" data-hc="${h(e=>this.setState({grokApiKey:e.target.value}))}" class="bar-input" style="max-width:240px">
+            <input id="grokModelInput" type="text" placeholder="모델명" value="${v.grokModel}" data-hc="${h(e=>this.setState({grokModel:e.target.value}))}" class="bar-input" style="max-width:140px">
+            <button data-h="${h(()=>this.generateGrokNarrative())}" class="icon-btn" ${v.grokLoading?'disabled':''}>${v.grokLoading?'생성 중…':'⚡ Grok로 생성'}</button>
+          </div>
+          ${v.grokError ? `<div style="font-size:11.5px;color:var(--status-critical);margin-top:6px">${v.grokError}</div>` : ''}
+        </div>
+        ${(v.n8nNarrative || v.grokNarrative) ? `<button data-h="${h(()=>this.setState({n8nNarrative:null, grokNarrative:null}))}" class="icon-btn" style="align-self:flex-start">↺ 자동 생성으로 되돌리기</button>` : ''}
+      </div>` : ''}
+      <div style="font-size:10.5px;color:var(--text-muted);margin-top:12px;padding-top:12px;border-top:1px solid var(--gridline)">다운로드는 클릭 시점의 실시간 필터·데이터를 반영한 HTML 보고서 파일입니다.</div>
+    </div>`;
+  }
+
+  _monitorTabHTML(v){
+    const scanCell = (title, anchorId) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;height:100%">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:10px">${title} · 실시간 패널 검사 스캔</div>
+        <div style="flex:1;display:flex;align-items:center;justify-content:center">
+          <div class="tv-scan-stage" id="${anchorId}"></div>
+        </div>
+      </div>`;
+    const graphCell = (title, panels, panelIdPrefix) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:14px">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:10px">${title} · 상위 센서 라인 그래프</div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          ${panels.map((p, i) => `
+            <div>
+              <div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:4px">${p.feat} · ${p.label}</div>
+              <div id="${panelIdPrefix}${i}" style="width:100%;height:150px"></div>
+            </div>`).join('')}
+        </div>
+      </div>`;
+    return `
+    <div class="card panel" style="margin-top:14px">
+      <div class="panel-head">
+        <div class="panel-title">품질 모니터링</div>
+        <div class="panel-sub">왼쪽=실시간 패널 검사 스캔 · 오른쪽=상위 센서 라인 그래프 · 위=A_31 · 아래=T_31·O_31 · 실시간</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 2fr;gap:14px">
+        ${scanCell('A_31', 'tvStageAnchorA31')}
+        ${graphCell('A_31', v.monitorA31.panels, 'sensorPanelA31_')}
+        ${scanCell('T_31·O_31', 'tvStageAnchorT31')}
+        ${graphCell('T_31·O_31', v.monitorT31.panels, 'sensorPanelT31_')}
+      </div>
+    </div>`;
+  }
+
+  _sensorTabHTML(v){
+    return sensorTabHTML(v);
+  }
+
+  _predLogTabHTML(v){
+    return `
+    <div style="margin-top:14px">
+      <div class="card" style="padding:18px 20px 8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+          <div>
+            <div style="font-size:13.5px;font-weight:600">예측 로그</div>
+            <div id="predLogMeta" style="font-size:11px;color:var(--text-muted);margin-top:4px">최신순 · 상위 ${v.logShown}건 표시 (총 ${v.logTotal}건) · 행 클릭 → 센서분석 · 실시간</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <input id="logSearchInput" data-hc="${v.onLogQueryHid}" value="${v.logQuery}" placeholder="제품 ID · 라인 · 센서 검색" style="border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:6px;padding:7px 10px;font-family:'IBM Plex Sans KR',sans-serif;font-size:12px;outline:none;width:196px">
+            <div style="display:flex;align-items:center;gap:6px;padding:3px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <span style="font-size:10.5px;color:var(--text-muted);padding-left:6px">정렬</span>
+              ${v.logSortBtns.map(b => `<button data-h="${b.hid}" style="cursor:pointer;padding:5px 10px;border-radius:4px;font-size:11.5px;font-weight:500;background:${b.bg};color:${b.fg};white-space:nowrap">${b.label}</button>`).join('')}
+            </div>
+            <button data-h="${v.toggleLogOnlyHid}" style="cursor:pointer;border:1px solid ${v.logOnlyBd};background:${v.logOnlyBg};color:${v.logOnlyFg};border-radius:6px;padding:7px 13px;font-size:12px;font-weight:500;white-space:nowrap">이상탐지만 보기</button>
+            <button data-h="${v.onLogCsvHid}" class="icon-btn">CSV 내려받기</button>
+          </div>
+        </div>
+        <div style="max-height:600px;overflow-y:auto">
+          <table style="width:100%;border-collapse:collapse;font-size:12px">
+            <thead>
+              <tr style="position:sticky;top:0;background:var(--surface-1)">
+                ${v.logHeads.map(hd => `<th style="text-align:left;padding:9px 10px;font-size:11px;font-weight:500;color:var(--text-muted);border-bottom:1px solid var(--border);white-space:nowrap">${hd}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody id="predLogBody">${predLogRowsHTML(v.logRows)}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  _mountChart(id, option){
+    const dom = document.getElementById(id);
+    if (!dom) return;
+    const prev = echarts.getInstanceByDom(dom);
+    if (prev) prev.dispose();
+    const inst = echarts.init(dom);
+    inst.setOption(option);
+    this._echarts[id] = inst;
+  }
+
+  _bindEvents(){
+    this.root.addEventListener('click', e => {
+      const el = e.target.closest('[data-h]');
+      if (el && H[el.dataset.h]) H[el.dataset.h](e);
+    });
+    this.root.addEventListener('input', e => {
+      const el = e.target.closest('[data-hc]');
+      if (el && H[el.dataset.hc]) H[el.dataset.hc](e);
+    });
+    this.root.addEventListener('change', e => {
+      const el = e.target.closest('[data-hc]');
+      if (el && H[el.dataset.hc]) H[el.dataset.hc](e);
+    });
+    window.addEventListener('resize', () => {
+      Object.values(this._echarts).forEach(inst => inst && inst.resize());
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (this.state.lineDetailLine) this.setState({ lineDetailLine: null });
+      else if (this.state.callConfirmOpen) this.setState({ callConfirmOpen: false });
+    });
+  }
+}
+
+/* ───────────────────────── ECharts 옵션 빌더 ───────────────────────── */
+/* 이력 기반 품질 추이 — dashboard_final.html과 동일하게 전체 이력을 스크롤/줌으로 훑어보는 라인 그래프.
+   기본은 최근 구간만 보이고, 슬라이더로 과거까지 스크롤 가능 */
+function lineTrendOption(d, cs){
+  const v = name => cs.getPropertyValue(name).trim();
+  const gridline = v('--gridline'), muted = v('--text-muted'), color = v(d.colorVar);
+  const n = d.xLabels.length;
+  const startPct = n ? Math.max(0, (n - 60) / n * 100) : 0;
+  return {
+    animation: false,
+    grid:{ left:44, right:14, top:14, bottom:46 },
+    tooltip:{ trigger:'axis', valueFormatter: val => (typeof val === 'number' ? val.toFixed(1) + '%' : val) },
+    xAxis:{ type:'category', data:d.xLabels, boundaryGap:false,
+      axisLine:{ lineStyle:{ color:gridline } }, axisTick:{ show:false },
+      axisLabel:{ color:muted, fontFamily:"'IBM Plex Mono',monospace", fontSize:10 } },
+    yAxis:{ type:'value', min:0, max:100, axisLine:{ show:false }, axisTick:{ show:false },
+      splitLine:{ lineStyle:{ color:gridline, type:'dashed' } },
+      axisLabel:{ color:muted, fontFamily:"'IBM Plex Mono',monospace", fontSize:10, formatter:'{value}%' } },
+    dataZoom:[
+      { type:'inside', start:startPct, end:100 },
+      { type:'slider', height:14, bottom:8, start:startPct, end:100, borderColor:gridline,
+        fillerColor:'color-mix(in srgb, ' + color + ' 20%, transparent)', handleStyle:{ color:muted } }
+    ],
+    series:[{ name:d.seriesName, type:'line', data:d.data, symbol:'circle', symbolSize:5, showSymbol:false,
+      lineStyle:{ color, width:2.5 }, areaStyle:{ color, opacity:.16 } }]
+  };
+}
+/* 모니터링 탭 — 센서 1개당 소형 라인 그래프 (정상범위 P5~P95 대비 0~100%, 0%/100% 이탈 기준선 표시) */
+function sensorPanelOption(panel, cs){
+  const v = name => cs.getPropertyValue(name).trim();
+  const gridline = v('--gridline'), muted = v('--text-muted'), critical = v('--status-critical'), color = v('--series-1');
+  const boundLine = val => ({ type:'line', data: panel.xLabels.map(()=>val), symbol:'none', silent:true,
+    lineStyle:{ color:critical, type:'dashed', width:1 }, tooltip:{ show:false }, z:1 });
+  return {
+    animation: false,
+    grid:{ left:40, right:10, top:10, bottom:24 },
+    tooltip:{ trigger:'axis', valueFormatter: val => (typeof val === 'number' ? val.toFixed(1) + '%' : val) },
+    xAxis:{ type:'category', data:panel.xLabels, boundaryGap:false,
+      axisLine:{ lineStyle:{ color:gridline } }, axisTick:{ show:false },
+      axisLabel:{ color:muted, fontFamily:"'IBM Plex Mono',monospace", fontSize:9.5,
+        interval: Math.max(0, Math.ceil(panel.xLabels.length / 6) - 1) } },
+    yAxis:{ type:'value', min:-20, max:120, axisLine:{ show:false }, axisTick:{ show:false },
+      splitLine:{ lineStyle:{ color:gridline } },
+      axisLabel:{ color:muted, fontFamily:"'IBM Plex Mono',monospace", fontSize:9.5, formatter:'{value}%' } },
+    series:[
+      { type:'line', data:panel.data, symbol:'circle', symbolSize:4, showSymbol:false, lineStyle:{ color, width:2 }, z:2 },
+      boundLine(0), boundLine(100)
+    ]
+  };
+}
+
+/* ───────────────────────── HTML 템플릿 (원본 레이아웃 계승) ───────────────────────── */
+function sidebarAlarmHTML(alerts, noAlerts){
+  if (noAlerts) return `<div class="sidebar-alarm-empty">이상탐지 없음</div>`;
+  return alerts.map(a => `
+    <div data-h="${a.hid}" class="sidebar-alarm-item" title="클릭 → 센서분석에서 이 제품 진단">
+      <div class="sidebar-alarm-row">
+        <span class="sidebar-alarm-line">${a.line}</span>
+        <span class="sidebar-alarm-time">${a.ts.slice(5)}</span>
+      </div>
+      <div class="sidebar-alarm-sub">${a.code} · ${a.reason}</div>
+    </div>`).join('');
+}
+function predLogRowsHTML(logRows){
+  if (!logRows.length) return `<tr><td colspan="9" style="padding:20px 10px;font-size:12.5px;color:var(--text-muted);text-align:center">조건에 맞는 로그가 없습니다.</td></tr>`;
+  return logRows.map(r => `
+    <tr data-h="${r.hid}" style="background:${r.rowBg};cursor:pointer">
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);font-family:'IBM Plex Mono',monospace;color:var(--text-secondary);white-space:nowrap">${r.ts}</td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline)"><span style="font-family:'IBM Plex Mono',monospace;font-size:11px;padding:2px 7px;border-radius:4px;background:${r.chipBg};color:${r.chipFg}">${r.code}</span></td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);font-family:'IBM Plex Mono',monospace;color:var(--text-secondary)">${r.pid}</td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);font-family:'IBM Plex Mono',monospace;color:${r.actTone};white-space:nowrap">${r.act}</td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);font-family:'IBM Plex Mono',monospace;color:${r.predTone};white-space:nowrap">${r.pred}</td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);font-family:'IBM Plex Mono',monospace;color:var(--text-secondary);text-align:right">${r.resid}</td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:${r.stTone};white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:${r.stTone}"></span>${r.status}</span></td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);color:var(--text-secondary);white-space:nowrap">${r.reason}</td>
+      <td style="padding:9px 10px;border-bottom:1px solid var(--gridline);font-family:'IBM Plex Mono',monospace;color:var(--text-muted);white-space:nowrap">${r.sensors}</td>
+    </tr>`).join('');
+}
+function lineSummaryHTML(lineSummary){
+  if (!lineSummary.length) return `<div style="font-size:12.5px;color:var(--text-muted)">선택된 라인이 없습니다.</div>`;
+  return lineSummary.map(l => {
+    const isHigh = l.defectRate >= 50;
+    return `
+    <div data-h="${l.hid}" style="cursor:pointer">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span style="width:8px;height:8px;border-radius:50%;background:var(${LINE_COLOR_VAR[l.line]});flex:none"></span>
+        <span style="font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--text-primary);width:82px;flex:none">${l.line}</span>
+        <div style="flex:1;height:16px;border-radius:4px;overflow:hidden;background:var(--gridline)">
+          ${l.n === 0 ? '' : `<div style="width:${l.defectRate}%;height:100%;background:var(--status-critical)"></div>`}
+        </div>
+        <span style="font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;width:52px;text-align:right;flex:none;color:${isHigh?'var(--status-critical)':'var(--text-primary)'}">${l.defectRate}%</span>
+      </div>
+      <div style="font-size:10.5px;color:var(--text-muted);margin-top:4px;margin-left:18px">${l.n}건 · 평균 ${l.avgQuality!=null ? l.avgQuality.toFixed(5) : '—'} · 미달 ${l.c0}건 · 적합 ${l.c1}건 · 초과 ${l.c2}건</div>
+    </div>`;
+  }).join('');
+}
+
+/* 센서 라벨 키워드 기반 규칙형 점검 가이드 (dashboard_final.html의 inspectionGuide와 동일 로직) */
+function inspectionGuide(label){
+  if (/온도/.test(label)) return '냉각/가열 계통 점검 — 칠러·히터 설정값과 유량 확인, 방열판·배관 이물질 여부 점검 권장';
+  if (/습도/.test(label)) return '클린룸 공조 점검 — 제습기·가습기 가동 상태와 필터 오염도 확인 권장';
+  if (/압력/.test(label)) return '압력 계통 점검 — 배기 라인 막힘, 진공 펌프 상태 및 씰링 누설 여부 확인 권장';
+  if (/유량|파워/.test(label)) return '유량계·전원 공급 점검 — 배선 접촉 상태와 유량계 캘리브레이션 확인 권장';
+  if (/포지션|슬롯/.test(label)) return '설비 얼라인먼트 점검 — 슬롯·포지션 센서 보정 상태 확인 권장';
+  return '해당 센서 및 연결 설비 점검, 최근 정비 이력 확인 권장';
+}
+function causeBreakdownHTML(cause){
+  if (!cause.total) return `<div style="font-size:12px;color:var(--text-muted)">해당 등급 데이터가 없습니다.</div>`;
+  const rowsHTML = cause.rows.map(r => {
+    const pct = r.cnt / cause.total * 100;
+    return `
+    <div style="margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>${r.feat} (${r.label})</span><span style="font-family:'IBM Plex Mono',monospace">${r.cnt}건 (${pct.toFixed(0)}%)</span></div>
+      <div class="sensor-bar-track"><div class="sensor-bar-fill" style="width:${pct}%;background:var(--status-critical)"></div></div>
+    </div>`;
+  }).join('');
+  const nonePct = cause.noneCount / cause.total * 100;
+  const noneHTML = cause.noneCount > 0 ? `
+    <div style="margin-bottom:8px;opacity:.7">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>뚜렷한 센서 이상 없음</span><span style="font-family:'IBM Plex Mono',monospace">${cause.noneCount}건 (${nonePct.toFixed(0)}%)</span></div>
+      <div class="sensor-bar-track"><div class="sensor-bar-fill" style="width:${nonePct}%;background:var(--baseline)"></div></div>
+    </div>` : '';
+  const guideHTML = cause.rows.length
+    ? `<div style="font-size:11.5px;color:var(--text-secondary);background:var(--surface-2);border-radius:8px;padding:9px 11px;margin-top:2px"><b>${cause.rows[0].feat} (${cause.rows[0].label})</b> 관련 (${cause.rows[0].cnt}건) — ${inspectionGuide(cause.rows[0].label)}</div>`
+    : `<div style="font-size:11.5px;color:var(--text-muted)">뚜렷한 센서 원인이 없어 점검 가이드를 제공하기 어렵습니다.</div>`;
+  return rowsHTML + noneHTML + guideHTML;
+}
+function lineDetailModalBodyHTML(d){
+  return `
+    <div class="modal-head">
+      <div>
+        <div style="font-size:16px;font-weight:700">${d.line}</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px">${d.prodLabel} · 라인 품질 상세 (실시간 반영)</div>
+      </div>
+      <button class="modal-close" data-h="${d.closeHid}">✕</button>
+    </div>
+    <div class="sensor-row"><span>생산량</span><span style="font-family:'IBM Plex Mono',monospace;font-weight:600">${d.n}건</span></div>
+    <div class="sensor-row"><span>불량률</span><span style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:${d.defectRate>=30?'var(--status-critical)':'var(--text-primary)'}">${d.defectRate.toFixed(1)}%</span></div>
+    <div class="sensor-row"><span>평균 품질지수</span><span style="font-family:'IBM Plex Mono',monospace;font-weight:600">${d.avgQ.toFixed(4)}</span></div>
+    <div class="sensor-row" style="border-bottom:0"><span>등급 분포</span><span style="text-align:right">미달 ${d.lowN}건 · 적합 ${d.midN}건 · 초과 ${d.highN}건</span></div>
+    <div style="margin-top:16px">
+      <div style="font-size:12.5px;font-weight:600;margin-bottom:8px">미달 원인 분석 (${d.lowN}건)</div>
+      ${causeBreakdownHTML(d.lowCause)}
+    </div>
+    <div style="margin-top:18px">
+      <div style="font-size:12.5px;font-weight:600;margin-bottom:8px">초과 원인 분석 (${d.highN}건)</div>
+      ${causeBreakdownHTML(d.highCause)}
+    </div>`;
+}
+function lineDetailModalHTML(d){
+  return `<div class="modal-back" id="lineDetailBack" data-h="${d.backHid}"><div class="modal-box">${lineDetailModalBodyHTML(d)}</div></div>`;
+}
+
+function sensorMetaHTML(selMeta){
+  return selMeta.map(m => `
+    <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:6px;padding:6px 11px;display:flex;gap:7px;align-items:baseline">
+      <span style="font-size:10.5px;color:var(--text-secondary)">${m.label}</span>
+      <span style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:${m.tone}">${m.value}</span>
+    </div>`).join('');
+}
+function sensorRowsHTML(sensorRows){
+  if (!sensorRows.length) return `<div style="font-size:12.5px;color:var(--text-muted)">표시할 제품이 없습니다.</div>`;
+  return sensorRows.map(r => `
+    <div>
+      <div style="display:flex;align-items:baseline;gap:9px;margin-bottom:7px">
+        <span style="width:132px;flex:none">
+          <span style="display:block;font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--text-primary)">${r.feat}</span>
+          <span style="display:block;font-size:10px;color:var(--text-muted)">${SENSOR_LABEL[r.feat] || '기타 계측값'}</span>
+        </span>
+        <span style="font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;color:${r.tone}">${r.val}</span>
+        <span style="font-size:10.5px;color:${r.tone}">${r.tag}</span>
+        <span style="margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--text-muted)">정상 ${r.band}</span>
+      </div>
+      <div style="position:relative;height:20px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border)">
+        <div style="position:absolute;top:0;bottom:0;background:rgba(90,140,110,.16);border-left:1px solid color-mix(in srgb, var(--status-good) 45%, var(--border));border-right:1px solid color-mix(in srgb, var(--status-good) 45%, var(--border));left:${r.bandLeft};width:${r.bandW}"></div>
+        <div style="position:absolute;top:50%;height:1px;left:6px;right:6px;background:var(--gridline)"></div>
+        <div style="position:absolute;top:2px;bottom:2px;width:3px;border-radius:2px;background:${r.tone};left:${r.markLeft}"></div>
+      </div>
+    </div>`).join('');
+}
+function actionsHTML(actions, noActions){
+  if (noActions) return `<div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:14px 15px;font-size:12.5px;color:var(--text-secondary)">상위 기여 센서 모두 정상범위 내 — 별도 조치 불필요</div>`;
+  return actions.map(a => `
+    <div style="display:flex;gap:12px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:13px 15px">
+      <span style="font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;color:${a.tone};padding:3px 8px;border-radius:4px;background:${a.badgeBg};height:fit-content;flex:none">${a.rank}</span>
+      <div>
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--text-primary)">${a.feat} <span style="color:var(--text-muted);font-family:'IBM Plex Sans KR',sans-serif;font-size:11px">(${SENSOR_LABEL[a.feat] || '기타 계측값'})</span> · ${a.dir}</div>
+        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:6px;line-height:1.55">${a.text}</div>
+      </div>
+    </div>`).join('');
+}
+
+function sensorTabHTML(v){
+  return `
+  <div style="margin-top:14px">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+      <span style="font-size:11px;color:var(--text-muted);letter-spacing:.08em">예측 모델</span>
+      <div style="display:flex;gap:2px;padding:3px;background:var(--surface-2);border:1px solid var(--border);border-radius:7px">
+        ${v.models.map(m => `<button data-h="${m.hid}" style="cursor:pointer;padding:7px 15px;border-radius:5px;font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:500;background:${m.bg};color:${m.fg}">${m.label}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:10px;margin-left:auto;flex-wrap:wrap">
+        ${v.modelMetrics.map(m => `
+          <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:7px;padding:7px 13px;display:flex;align-items:baseline;gap:8px">
+            <span style="font-size:11px;color:var(--text-secondary)">${m.label}</span>
+            <span style="font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;color:${m.tone}">${m.value}</span>
+          </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="card ai-panel">
+      <div class="ai-panel-head">
+        <span style="font-size:15px">🤖</span>
+        <span style="font-weight:600;font-size:13.5px">AI 에이전트 분석</span>
+        <span class="ai-badge">자동 생성 · ${v.sensorScope}</span>
+      </div>
+      <div style="font-size:12.5px;line-height:1.65;color:var(--text-secondary)">${v.sensorNarrative}</div>
+    </div>
+
+    <div class="card" style="padding:18px 20px 22px;margin-top:14px">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:6px">
+        <div>
+          <div style="font-size:13.5px;font-weight:600">개별 제품 센서 진단 (불량원인 상위 5개)</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:4px">현재 센서값 vs 정상범위(양품 P5~P95) · 진단 대상 <span id="sensorPidLabel" style="color:var(--text-primary);font-family:'IBM Plex Mono',monospace">${v.selPid || '—'}</span></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <input id="sensorSearchInput" data-hc="${v.onSensorSearchHid}" value="${v.sensorQuery}" placeholder="제품 ID 검색 후 Enter" style="border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:6px;padding:7px 9px;font-family:'IBM Plex Mono',monospace;font-size:11.5px;outline:none;width:168px">
+          <select data-hc="${v.onPidHid}" style="background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-family:'IBM Plex Mono',monospace;font-size:11.5px;outline:none;max-width:230px">
+            ${v.pidOptions.map(o => `<option value="${o.id}" ${o.id === v.selPid ? 'selected' : ''}>${o.label}</option>`).join('')}
+          </select>
+          <button data-h="${v.toggleSensorLiveHid}" class="icon-btn" style="${v.sensorLive ? 'border-color:var(--status-good);color:var(--status-good)' : ''}">${v.sensorLive ? '⏸ 실시간 중지' : '▶ 실시간 재개'}</button>
+        </div>
+      </div>
+      ${v.sensorLive ? `<div style="font-size:10.5px;color:var(--text-muted);margin-bottom:4px">🟢 실시간으로 최신 제품을 자동 표시 중 — 검색하거나 목록에서 선택하면 자동으로 중지됩니다.</div>` : ''}
+      <div id="sensorMetaBox" style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 18px">${sensorMetaHTML(v.selMeta)}</div>
+      <div id="sensorRowsBox" style="display:flex;flex-direction:column;gap:14px">${sensorRowsHTML(v.sensorRows)}</div>
+    </div>
+
+    <div class="card" style="padding:18px 20px 20px;margin-top:14px">
+      <div style="font-size:13.5px;font-weight:600;margin-bottom:4px">조치 가이드</div>
+      <div style="font-size:11px;color:var(--text-muted);margin-bottom:16px">이탈 센서 기준 · SHAP 기여 순 · 실시간 반영</div>
+      <div id="actionsBox" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">${actionsHTML(v.actions, v.noActions)}</div>
+    </div>
+  </div>`;
+}
+
+/* ───────────────────────── 부트스트랩 ───────────────────────── */
+const dash = new Dashboard(document.getElementById('app'));
+window.__dash = dash;
+</script>
+</body>
+</html>
